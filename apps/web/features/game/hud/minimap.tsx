@@ -44,7 +44,7 @@ export function Minimap({ world }: { world: World }) {
   );
 
   return (
-    <div className="minimap relative size-44 overflow-hidden rounded-full border border-white/15 shadow-2xl ring-4 ring-zinc-950/60 sm:size-52">
+    <div className="minimap relative size-44 overflow-hidden rounded-full border border-white/15 shadow-2xl ring-4 ring-zinc-950/60 sm:size-52 short:size-28 sm:short:size-32">
       <Map
         ref={map}
         theme="dark"

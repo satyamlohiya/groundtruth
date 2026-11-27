@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Chunk, Vec2, World } from '@groundtruth/osm';
 
-export type Mode = 'foot' | 'car';
+export type Mode = 'foot' | 'car' | 'heli';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 export interface VehicleSpawn {
@@ -33,8 +33,10 @@ export interface Hud {
   heading: number;
   /** Camera yaw, for the minimap rotation. */
   cameraHeading: number;
-  /** km/h when driving. */
+  /** km/h when driving or flying. */
   speed: number;
+  /** Metres above the ground when flying. */
+  altitude: number;
   street: string;
 }
 
@@ -54,6 +56,8 @@ interface GameState {
   mode: Mode;
   vehicleId: number | null;
   vehicles: VehicleSpawn[];
+  /** Where the helicopter starts (an open spot near the player), if there's room for one. */
+  heliPad: Vec2 | null;
   nextVehicleId: number;
   paused: boolean;
   showMap: boolean;
@@ -62,6 +66,8 @@ interface GameState {
   shadows: boolean;
   /** Ambient occlusion, bloom and anti-aliasing (turn off on slow GPUs). */
   effects: boolean;
+  /** 'fast': no ambient occlusion, bloom only at night, small shadow area, lower resolution. */
+  quality: 'fast' | 'high';
   cash: number;
   mission: Mission | null;
   deliveries: number;
@@ -77,9 +83,35 @@ interface GameState {
   photoMode: boolean;
   muted: boolean;
   showPhotos: boolean;
+  cameraView: CameraView;
+  /** Delivery jobs on/off (off by default: free roam). */
+  missions: boolean;
+  /** Cheats (see cheats.ts). */
+  cheats: Cheats;
+  showCheats: boolean;
   set: (patch: Partial<GameState>) => void;
   addVehicle: (v: Omit<VehicleSpawn, 'id'>) => number;
   removeVehicle: (id: number) => void;
+}
+
+/** Camera views, cycled with V (and the camera button). */
+export const CAMERA_VIEWS = ['normal', 'close', 'far', 'top', 'first'] as const;
+export type CameraView = (typeof CAMERA_VIEWS)[number];
+export const CAMERA_VIEW_LABELS: Record<CameraView, string> = {
+  normal: 'Normal',
+  close: 'Close',
+  far: 'Far',
+  top: 'Overhead',
+  first: 'First person',
+};
+
+export interface Cheats {
+  /** No wanted stars, so no police. */
+  noPolice: boolean;
+  /** The player takes no damage. */
+  godMode: boolean;
+  /** The car you drive takes no damage. */
+  ironCar: boolean;
 }
 
 export const useGame = create<GameState>()(
@@ -89,7 +121,7 @@ export const useGame = create<GameState>()(
       progress: { stage: 'Starting', loaded: 0 },
       chunks: [],
       detailCells: [],
-  landmarkZones: [],
+      landmarkZones: [],
       streaming: 0,
       mode: 'foot',
       vehicleId: null,
@@ -101,18 +133,24 @@ export const useGame = create<GameState>()(
       time: 'day',
       shadows: true,
       effects: true,
+      quality: 'fast',
       cash: 0,
       mission: null,
       deliveries: 0,
-      hud: { x: 0, z: 0, heading: 0, cameraHeading: 0, speed: 0, street: '' },
+      hud: { x: 0, z: 0, heading: 0, cameraHeading: 0, speed: 0, altitude: 0, street: '' },
       health: 100,
       wanted: 0,
       waypoint: null,
+      heliPad: null,
       route: null,
       weather: 'clear',
       photoMode: false,
       muted: false,
       showPhotos: false,
+      cameraView: 'normal',
+      missions: false,
+      cheats: { noPolice: false, godMode: false, ironCar: false },
+      showCheats: false,
       set: (patch) => set(patch),
       addVehicle: (v) => {
         const id = get().nextVehicleId;
@@ -134,8 +172,12 @@ export const useGame = create<GameState>()(
         weather: s.weather,
         shadows: s.shadows,
         effects: s.effects,
+        quality: s.quality,
         showHelp: s.showHelp,
         muted: s.muted,
+        cameraView: s.cameraView,
+        missions: s.missions,
+        cheats: s.cheats,
       }),
     },
   ),

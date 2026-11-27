@@ -28,6 +28,13 @@ export function PhotoMode() {
   const camera = useThree((s) => s.camera);
   const photoMode = useGame((s) => s.photoMode);
 
+  // Dev only: renderer / scene for profiling from the console (renderer.info: draw calls, triangles).
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    const hook = (window as unknown as { __groundtruth?: Record<string, unknown> }).__groundtruth;
+    if (hook) hook.three = { gl, scene, camera };
+  }, [gl, scene, camera]);
+
   useEffect(() => {
     photo.capture = () => {
       // Render now and read the canvas in the same task (no preserveDrawingBuffer needed).

@@ -1,18 +1,19 @@
 'use client';
 
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { prof } from '../prof';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { facadeColourOf, facadeSamplerFor, useFacadeVersion } from '../facade-colours';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, HeightfieldCollider, RigidBody, TrimeshCollider } from '@react-three/rapier';
-import type { Material, Mesh } from 'three';
-import { area, pointInRing, type Chunk, type World } from '@groundtruth/osm';
+import type { Group, Material, Mesh } from 'three';
+import { area, pointInRing, rectDistance, type Chunk, type World } from '@groundtruth/osm';
 import { detailIndex, type DetailCell } from '../landmarks-stream';
 import { useGame } from '../store';
 import { buildLandmarks, createLandmarkMaterial } from './landmark-geometry';
 import { runtime } from '../runtime';
-import { buildBuildings, buildRoads } from './geometry';
+import { buildBuildings, buildLodBuildings, buildRoads } from './geometry';
 import { buildAreas, createGroundMaterial, createWaterMaterial, isUrban, waterUniforms } from './ground';
-import { createBuildingMaterial, createRoadMaterial } from './materials';
+import { createBuildingMaterial, createLodBuildingMaterial, createRoadMaterial } from './materials';
 import { StreetProps } from './props';
 import { Rooftops } from './rooftops';
 import { inZone, Landmarks, type HideZone } from './landmarks';
@@ -42,6 +43,7 @@ function useCityMaterials() {
     return {
       building: createBuildingMaterial(),
       landmark: createLandmarkMaterial(),
+      lod: createLodBuildingMaterial(),
       road,
       area: offset(createGroundMaterial(0), 1),
       water,
@@ -63,6 +65,10 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
   const terrainMat = useMemo(() => {
     const m = createGroundMaterial(urban ? 1 : 4, urban ? '#8c8880' : '#5f7a3e');
     m.depthWrite = true;
+    // Pushed back in depth so the roads, areas and water draped on it always win where they touch.
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = 2;
+    m.polygonOffsetUnits = 8;
     return m;
   }, [urban]);
 
@@ -70,6 +76,21 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
   useEffect(() => {
     facadeSamplerFor(world.center)?.add(chunks);
   }, [world.center, chunks]);
+
+  // New tiles appear one per frame (nearest first): each costs tens of ms to build, and several
+  // often arrive together.
+  const [shownKeys, setShownKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const shown = useMemo(() => chunks.filter((c) => shownKeys.has(c.key)), [chunks, shownKeys]);
+  useFrame(() => {
+    const waiting = chunks.filter((c) => !shownKeys.has(c.key));
+    const gone = [...shownKeys].some((k) => !chunks.some((c) => c.key === k));
+    if (!waiting.length && !gone) return;
+    const f = runtime.focus;
+    const next = waiting.sort((a, b) => rectDistance(a.rect, f.x, f.z) - rectDistance(b.rect, f.x, f.z))[0];
+    const keys = new Set([...shownKeys].filter((k) => chunks.some((c) => c.key === k)));
+    if (next) keys.add(next.key);
+    setShownKeys(keys);
+  });
 
   useFrame((_, dt) => {
     waterUniforms.uTime.value += dt;
@@ -82,7 +103,7 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
       <mesh ref={ground} rotation-x={-Math.PI / 2} renderOrder={ORDER.ground} material={groundMat} receiveShadow>
         <planeGeometry args={[6000, 6000]} />
       </mesh>
-      {chunks.map((c) => (
+      {shown.map((c) => (
         <ChunkView key={c.key} chunk={c} mats={mats} terrainMat={terrainMat} details={details} center={world.center} zones={zones} />
       ))}
       {details.map((d) => (
@@ -148,17 +169,20 @@ const ChunkView = memo(function ChunkView({
 }) {
   // The chunk's height grid is registered before the chunk is added, so it's ready here.
   const grid = useMemo(() => heightGridFor(chunk.key), [chunk]);
-  const hilly = useMemo(() => relief(grid) > 2, [grid]);
+  // Any relief at all: flat layers must follow the terrain, or it pokes up through roads and water.
+  const hilly = useMemo(() => relief(grid) > 0.25, [grid]);
   const roads = useMemo(() => {
-    const r = buildRoads(chunk.roads);
-    return { under: drape(r.under, hilly, 0.03), over: drape(r.over, hilly, 0.05) };
+    // On hilly tiles the road lines get points every 16 m, so the ribbons follow the terrain without
+    // splitting triangles afterwards.
+    const r = prof('buildRoads', () => buildRoads(chunk.roads, hilly ? 16 : undefined));
+    return prof('drapeRoads', () => ({ under: drape(r.under, false, 0.06), over: drape(r.over, false, 0.09) }));
   }, [chunk, hilly]);
   const areas = useMemo(() => {
-    const a = buildAreas(chunk.areas);
-    return { land: drape(a.land, hilly, 0.015), water: drape(a.water, hilly, 0.04) };
+    const a = prof('buildAreas', () => buildAreas(chunk.areas));
+    return prof('drapeAreas', () => ({ land: drape(a.land, hilly, 0.03), water: drape(a.water, hilly, 0.05) }));
   }, [chunk, hilly]);
-  const terrain = useMemo(() => (grid ? terrainGeometry(grid) : null), [grid]);
-  const field = useMemo(() => (grid ? heightfieldFor(chunk, grid) : null), [chunk, grid]);
+  const terrain = useMemo(() => (grid ? prof('terrainGeometry', () => terrainGeometry(grid)) : null), [grid]);
+  const field = useMemo(() => (grid ? prof('heightfieldFor', () => heightfieldFor(chunk, grid)) : null), [chunk, grid]);
   useEffect(() => () => terrain?.dispose(), [terrain]);
   const cells = useMemo(() => splitIntoCells(chunk), [chunk]);
 
@@ -204,6 +228,63 @@ function detailFor(details: DetailCell[], cellKey: string): DetailCell | undefin
   // Render cells (250 m, from 0) nest exactly inside the half-offset 500 m detail cells.
   const key = `${detailIndex(i * CELL + 1)},${detailIndex(j * CELL + 1)}`;
   return details.find((d) => d.key === key);
+}
+
+/** Cells switch to full detail within LOD_NEAR m and back to the cheap version beyond LOD_FAR. */
+const LOD_NEAR = 320;
+const LOD_FAR = 400;
+/** At most this many cells switch detail per frame (moving fast would otherwise build many at once). */
+const LOD_SWITCHES_PER_FRAME = 2;
+let lodFrame = -1;
+let lodSwitches = 0;
+
+function cellDistance(cellKey: string, x: number, z: number) {
+  const [i, j] = cellKey.split(',').map(Number) as [number, number];
+  const dx = Math.max(i * CELL - x, 0, x - (i + 1) * CELL);
+  const dz = Math.max(j * CELL - z, 0, z - (j + 1) * CELL);
+  return Math.hypot(dx, dz);
+}
+
+/** Whether a cell should be drawn in full detail (with hysteresis and a per-frame switch budget). */
+function useCellNear(cellKey: string): boolean {
+  const [near, setNear] = useState(() => cellDistance(cellKey, runtime.focus.x, runtime.focus.z) < LOD_NEAR);
+  useFrame((state) => {
+    const d = cellDistance(cellKey, runtime.focus.x, runtime.focus.z);
+    const want = near ? d < LOD_FAR : d < LOD_NEAR;
+    if (want === near) return;
+    if (lodFrame !== state.clock.elapsedTime) {
+      lodFrame = state.clock.elapsedTime;
+      lodSwitches = 0;
+    }
+    if (lodSwitches >= LOD_SWITCHES_PER_FRAME) return;
+    lodSwitches++;
+    setNear(want);
+  });
+  return near;
+}
+
+/** Trees and rooftop clutter are only drawn for cells this close (m); far away they're a few pixels. */
+const TREE_DISTANCE = 450;
+const ROOFTOP_DISTANCE = 300;
+
+/**
+ * Shows its children only while the player is within `distance` of the 250 m cell. Each cell's
+ * trees / rooftop details are separate instanced meshes, and dozens of cells are loaded: drawing
+ * all of them (again for shadows and AO) was most of the frame's draw calls.
+ */
+function NearCell({ cellKey, distance, children }: { cellKey: string; distance: number; children: ReactNode }) {
+  const ref = useRef<Group>(null);
+  const [i, j] = cellKey.split(',').map(Number) as [number, number];
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const f = runtime.focus;
+    // Distance from the player to the cell's square (0 inside).
+    const dx = Math.max(i * CELL - f.x, 0, f.x - (i + 1) * CELL);
+    const dz = Math.max(j * CELL - f.z, 0, f.z - (j + 1) * CELL);
+    g.visible = dx * dx + dz * dz < distance * distance;
+  });
+  return <group ref={ref}>{children}</group>;
 }
 
 const CellView = memo(function CellView({
@@ -254,17 +335,35 @@ const CellView = memo(function CellView({
   // Rebuilt only when one of this cell's buildings got a real (photo) colour.
   const facadeVersion = useFacadeVersion();
   const photoColoured = useMemo(() => kept.reduce((n, b) => n + (facadeColourOf(b) ? 1 : 0), 0), [kept, facadeVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const buildings = useMemo(() => buildBuildings(kept, buildingBase, facadeColourOf), [kept, photoColoured]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Full detail (facades, roofs, colliders, rooftop clutter) only near the player; far away a cheap
+  // block per building. Each is built only when needed.
+  const near = useCellNear(cell.key);
+  const buildings = useMemo(
+    () => (near ? prof('buildBuildings', () => buildBuildings(kept, buildingBase, facadeColourOf)) : null),
+    [near, kept, photoColoured], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const lod = useMemo(
+    () => (near ? null : prof('buildLodBuildings', () => buildLodBuildings(kept, buildingBase, facadeColourOf))),
+    [near, kept, photoColoured], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => () => lod?.dispose(), [lod]);
   // Trees/Rooftops take a World; they only read trees/buildings.
   const trees = useMemo(() => (zones.length ? cell.trees.filter((t) => !inZone(t, zones)) : cell.trees), [cell, zones]);
   const subWorld = useMemo(() => ({ center, buildings: kept, trees }) as World, [center, kept, trees]);
-  useEffect(() => () => buildings.geometry.dispose(), [buildings]);
+  useEffect(() => () => buildings?.geometry.dispose(), [buildings]);
   return (
     <>
-      <mesh geometry={buildings.geometry} material={mats.building} castShadow receiveShadow />
-      <Trees world={subWorld} />
-      <Rooftops world={subWorld} />
-      {buildings.colliderIndices.length > 0 && (
+      {buildings && <mesh geometry={buildings.geometry} material={mats.building} castShadow receiveShadow />}
+      {lod && <mesh geometry={lod} material={mats.lod} />}
+      <NearCell cellKey={cell.key} distance={TREE_DISTANCE}>
+        <Trees world={subWorld} />
+      </NearCell>
+      {near && (
+        <NearCell cellKey={cell.key} distance={ROOFTOP_DISTANCE}>
+          <Rooftops world={subWorld} />
+        </NearCell>
+      )}
+      {buildings && buildings.colliderIndices.length > 0 && (
         <RigidBody type="fixed" colliders={false} friction={0.4}>
           <TrimeshCollider args={[buildings.colliderVertices, buildings.colliderIndices]} />
         </RigidBody>

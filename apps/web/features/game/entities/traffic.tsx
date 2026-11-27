@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CuboidCollider, useBeforePhysicsStep, type RapierRigidBody } from '@react-three/rapier';
-import { Quaternion, Vector3, Euler } from 'three';
+import { Quaternion, Vector3, Euler, type Group } from 'three';
 import { mainNetwork, nearestEdge, nextEdge, sampleAt, type GraphEdge, type World } from '@groundtruth/osm';
 import { runtime, type NpcCarState } from '../runtime';
 import { groundY } from '../terrain';
@@ -20,6 +20,8 @@ interface Npc extends NpcCarState {
   target: Vector3;
   targetHeading: number;
   stuck: number;
+  /** Just respawned somewhere else: jump the physics body there (no velocity), don't move it. */
+  teleport: boolean;
 }
 
 const SPAWN_MIN = 40;
@@ -54,6 +56,7 @@ export function Traffic({ world }: { world: World }) {
         color: pick(CAR_COLORS),
         model: pick(CAR_MODELS) as CarModel,
         stuck: 0,
+        teleport: true,
       })),
     [count],
   );
@@ -116,10 +119,13 @@ export function Traffic({ world }: { world: World }) {
       n.model = pick(CAR_MODELS) as CarModel;
       n.hijack = false;
       n.stuck = 0;
+      n.teleport = true;
       place(n, true);
       return;
     }
     n.edge = null;
+    n.hijack = false;
+    n.teleport = true;
     n.p.set(0, -50, 0);
     n.target.copy(n.p);
   };
@@ -149,7 +155,16 @@ export function Traffic({ world }: { world: World }) {
       if (n.hijack || !n.edge || n.p.distanceTo(focus) > DESPAWN) {
         respawn(n, focus);
       }
-      if (!n.edge) continue;
+      if (!n.edge) {
+        // Parked out of the way (below the map) until a free spot comes up.
+        const b = bodies.current[i];
+        if (b && n.teleport) {
+          n.teleport = false;
+          b.setTranslation({ x: n.p.x, y: n.p.y, z: n.p.z }, true);
+          b.setNextKinematicTranslation({ x: n.p.x, y: n.p.y, z: n.p.z });
+        }
+        continue;
+      }
       if (s.paused) continue;
 
       // Look ahead for things to stop for.
@@ -209,9 +224,19 @@ export function Traffic({ world }: { world: World }) {
 
       const b = bodies.current[i];
       if (b) {
-        b.setNextKinematicTranslation({ x: n.p.x, y: n.p.y, z: n.p.z });
         q.setFromEuler(e.set(0, n.heading, 0));
-        b.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+        if (n.teleport) {
+          // A kinematic body "moved" hundreds of metres in one step gets a huge velocity and
+          // launches whatever it touches (e.g. the car you just took from it): teleport instead.
+          n.teleport = false;
+          b.setTranslation({ x: n.p.x, y: n.p.y, z: n.p.z }, true);
+          b.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+          b.setNextKinematicTranslation({ x: n.p.x, y: n.p.y, z: n.p.z });
+          b.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+        } else {
+          b.setNextKinematicTranslation({ x: n.p.x, y: n.p.y, z: n.p.z });
+          b.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+        }
       }
     }
   });
@@ -228,11 +253,19 @@ export function Traffic({ world }: { world: World }) {
 function NpcCar({ npc, bodyRef }: { npc: Npc; bodyRef: (b: RapierRigidBody | null) => void }) {
   // Re-render when the NPC respawns with a different look.
   const look = useLook(npc);
+  // Hidden while parked below the map: the flat ground layers don't write depth, so a car under
+  // them would show through the ground (it looked like a van parked at the map's centre).
+  const shown = useRef<Group>(null);
+  useFrame(() => {
+    if (shown.current) shown.current.visible = !!npc.edge;
+  });
   return (
     <RigidBody ref={bodyRef} type="kinematicPosition" colliders={false} position={[0, -50, 0]} userData={{ kind: 'npc' }}>
       <CuboidCollider args={[CAR.halfLength, 0.5, CAR.halfWidth]} position={[0, 0.12, 0]} />
-      <CarBody color={look.color} model={look.model} />
-      <StaticWheels />
+      <group ref={shown} visible={false}>
+        <CarBody color={look.color} model={look.model} />
+        <StaticWheels />
+      </group>
     </RigidBody>
   );
 }

@@ -24,6 +24,7 @@ const SETTINGS: Record<
 export function Environment({ radius }: { radius: number }) {
   const time = useGame((s) => s.time);
   const shadows = useGame((s) => s.shadows);
+  const fast = useGame((s) => s.quality) === 'fast';
   const sun = useRef<DirectionalLight>(null);
   const skyRef = useRef<Object3D | null>(null);
   const hemi = useRef<HemisphereLight>(null);
@@ -48,18 +49,25 @@ export function Environment({ radius }: { radius: number }) {
   useEffect(() => {
     const l = sun.current;
     if (!l) return;
-    l.shadow.mapSize.set(2048, 2048);
+    // Fast: a smaller shadow map over a smaller area (same sharpness near the player, less to draw).
+    const size = fast ? 1024 : 2048;
+    const reach = fast ? 60 : 90;
+    if (l.shadow.mapSize.x !== size) {
+      l.shadow.mapSize.set(size, size);
+      l.shadow.map?.dispose();
+      l.shadow.map = null;
+    }
     const c = l.shadow.camera;
-    c.left = -90;
-    c.right = 90;
-    c.top = 90;
-    c.bottom = -90;
+    c.left = -reach;
+    c.right = reach;
+    c.top = reach;
+    c.bottom = -reach;
     c.near = 1;
     c.far = 600;
     c.updateProjectionMatrix();
     l.shadow.bias = -0.0004;
     l.shadow.normalBias = 0.6;
-  }, []);
+  }, [fast]);
 
   useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);

@@ -5,7 +5,9 @@ import { useFrame } from '@react-three/fiber';
 import { Quaternion, Vector3 } from 'three';
 import { gameAudio } from './audio';
 import { keys, onKeyPress } from './input';
+import { interior } from './interiors/state';
 import { runtime } from './runtime';
+import { quietScape, surveyMotion, surveyPlace, type Soundscape } from './soundscape';
 import { weatherMix } from './scene/weather';
 import { useGame } from './store';
 
@@ -16,6 +18,8 @@ const right = new Vector3();
 export function AudioSync() {
   const last = useRef(0);
   const prevSpeed = useRef(0);
+  const scape = useRef<Soundscape>({ ...quietScape });
+  const lastSurvey = useRef(0);
 
   useEffect(() => {
     // Browsers only allow audio after a user gesture.
@@ -48,7 +52,8 @@ export function AudioSync() {
     if (now - last.current < 50) return;
     last.current = now;
     const s = useGame.getState();
-    const v = s.mode === 'car' && s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
+    const v =
+      s.mode === 'car' && s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
     let speed = 0;
     let slip = 0;
     if (v) {
@@ -64,17 +69,40 @@ export function AudioSync() {
       if (drop > 5) gameAudio.thump(drop);
     }
     prevSpeed.current = speed;
-    const throttle = v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0;
+    // Ambience: slow survey of the surroundings once a second, traffic every update.
+    const f = runtime.focus;
+    if (now - lastSurvey.current > 1000) {
+      lastSurvey.current = now;
+      Object.assign(scape.current, surveyPlace(s.world, f.x, f.z));
+    }
+    Object.assign(scape.current, surveyMotion(f.x, f.y, f.z));
+    const throttle =
+      v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'))
+        ? 1
+        : 0;
     gameAudio.update({
       driving: !!v,
       speed,
       throttle,
       slip,
       siren: s.wanted > 0,
+      rotor: rotorLevel(s.mode === 'heli'),
       rain: weatherMix.rain,
       night: s.time === 'night',
+      scape: scape.current,
+      indoor: interior.active,
       silent: s.muted || s.paused,
     });
   });
   return null;
+}
+
+/** Rotor loudness: full in the cockpit, fading out ~120 m away. */
+function rotorLevel(flying: boolean): number {
+  const h = runtime.heli;
+  if (!h || h.rotor < 0.02) return 0;
+  if (flying) return h.rotor;
+  const t = h.body.translation();
+  const d = Math.hypot(t.x - runtime.focus.x, t.z - runtime.focus.z);
+  return h.rotor * Math.max(0, 1 - d / 120);
 }

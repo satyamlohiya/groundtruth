@@ -9,7 +9,15 @@ import { runtime } from '../runtime';
 import { useGame } from '../store';
 import { groundY } from '../terrain';
 
-const LABELS = ['a pizza', 'a parcel', 'flowers', 'a mystery briefcase', 'groceries', 'a birthday cake', 'documents'];
+const LABELS = [
+  'a pizza',
+  'a parcel',
+  'flowers',
+  'a mystery briefcase',
+  'groceries',
+  'a birthday cake',
+  'documents',
+];
 
 /** A delivery target: a graph node 250–700 m from `from`, preferring named roads. */
 export function newMission(world: World, from: Vec2) {
@@ -20,7 +28,14 @@ export function newMission(world: World, from: Vec2) {
     const n = nodes[Math.floor(Math.random() * nodes.length)]!;
     const d = Math.hypot(n.p[0] - from[0], n.p[1] - from[1]);
     const x = world.extent;
-    if (d > 250 && d < 700 && n.p[0] > x.minX + 20 && n.p[0] < x.maxX - 20 && n.p[1] > x.minZ + 20 && n.p[1] < x.maxZ - 20) {
+    if (
+      d > 250 &&
+      d < 700 &&
+      n.p[0] > x.minX + 20 &&
+      n.p[0] < x.maxX - 20 &&
+      n.p[1] > x.minZ + 20 &&
+      n.p[1] < x.maxZ - 20
+    ) {
       best = n;
       break;
     }
@@ -39,13 +54,18 @@ export function newMission(world: World, from: Vec2) {
 /** Beacon at the delivery target; completing it pays out and starts the next one. */
 export function MissionBeacon({ world }: { world: World }) {
   const mission = useGame((s) => s.mission);
+  const enabled = useGame((s) => s.missions);
   const ring = useRef<Group>(null);
 
+  // Delivery jobs are opt-in (pause menu): start one when switched on, drop it when switched off.
   useEffect(() => {
-    if (!useGame.getState().mission) {
-      useGame.getState().set({ mission: newMission(world, [runtime.focus.x, runtime.focus.z]) });
+    const s = useGame.getState();
+    if (!enabled) {
+      if (s.mission) s.set({ mission: null });
+    } else if (!s.mission) {
+      s.set({ mission: newMission(world, [runtime.focus.x, runtime.focus.z]) });
     }
-  }, [world]);
+  }, [world, enabled]);
 
   useFrame((state) => {
     const s = useGame.getState();
@@ -54,7 +74,7 @@ export function MissionBeacon({ world }: { world: World }) {
       ring.current.rotation.y = state.clock.elapsedTime * 1.5;
       ring.current.position.y = 0.3 + Math.sin(state.clock.elapsedTime * 3) * 0.15;
     }
-    if (!m || s.paused || s.status !== 'ready') return;
+    if (!m || !s.missions || s.paused || s.status !== 'ready') return;
     const d = Math.hypot(runtime.focus.x - m.target[0], runtime.focus.z - m.target[1]);
     if (d < 8) {
       const secs = (performance.now() - m.startedAt) / 1000;
@@ -63,7 +83,10 @@ export function MissionBeacon({ world }: { world: World }) {
       const bonus = Math.max(0, Math.round((par - secs) * 2));
       const total = m.reward + bonus;
       toast.success(`Delivered ${m.label}! +$${total}`, {
-        description: bonus > 0 ? `$${m.reward} + $${bonus} speed bonus (${secs.toFixed(0)} s)` : `${secs.toFixed(0)} s`,
+        description:
+          bonus > 0
+            ? `$${m.reward} + $${bonus} speed bonus (${secs.toFixed(0)} s)`
+            : `${secs.toFixed(0)} s`,
       });
       s.set({
         cash: s.cash + total,
@@ -75,10 +98,23 @@ export function MissionBeacon({ world }: { world: World }) {
 
   if (!mission) return null;
   return (
-    <group position={[mission.target[0], groundY(mission.target[0], mission.target[1]), mission.target[1]]}>
+    <group
+      position={[
+        mission.target[0],
+        groundY(mission.target[0], mission.target[1]),
+        mission.target[1],
+      ]}
+    >
       <mesh position={[0, 40, 0]}>
         <cylinderGeometry args={[2.2, 2.2, 80, 24, 1, true]} />
-        <meshBasicMaterial color="#e4e4e7" transparent opacity={0.16} side={DoubleSide} depthWrite={false} blending={AdditiveBlending} />
+        <meshBasicMaterial
+          color="#e4e4e7"
+          transparent
+          opacity={0.16}
+          side={DoubleSide}
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
       </mesh>
       <group ref={ring}>
         <mesh rotation-x={-Math.PI / 2}>

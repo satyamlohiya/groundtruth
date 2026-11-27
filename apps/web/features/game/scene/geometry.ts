@@ -482,13 +482,23 @@ export const SIDEWALK = 2.4;
  * Ribbon geometry along polylines. Attribute `lane` = (across in metres from centre,
  * along in metres, half width, code) where code = surface + 10 * lanes + 100 * oneway.
  */
+/** "No junction nearby" value of the per-vertex `clear` distance. */
+const JUNCTION_CLEAR = 1e4;
+
 class Ribbons {
   pos: number[] = [];
   lane: number[] = [];
+  /** Per vertex: distance (m) along the road to the nearest junction end (large if none). */
+  clear: number[] = [];
+  private fadeAt: (v: number) => number = () => JUNCTION_CLEAR;
 
-  ribbon(points: Vec2[], halfWidth: number, code: number, endCaps: boolean) {
+  /** `junctionEnds`: whether the start / end of the polyline is a junction. */
+  ribbon(points: Vec2[], halfWidth: number, code: number, endCaps: boolean, junctionEnds: [boolean, boolean] = [false, false]) {
     const left = offsetPolyline(points, -halfWidth);
     const right = offsetPolyline(points, halfWidth);
+    let total = 0;
+    for (let i = 0; i < points.length - 1; i++) total += Math.hypot(points[i + 1]![0] - points[i]![0], points[i + 1]![1] - points[i]![1]);
+    this.fadeAt = (v) => Math.min(junctionEnds[0] ? v : JUNCTION_CLEAR, junctionEnds[1] ? total - v : JUNCTION_CLEAR);
     let along = 0;
     for (let i = 0; i < points.length - 1; i++) {
       const segLen = Math.hypot(points[i + 1]![0] - points[i]![0], points[i + 1]![1] - points[i]![1]);
@@ -503,9 +513,12 @@ class Ribbons {
       along = v1;
     }
     if (endCaps) {
-      const plain = code - (code % 10) + SURFACE.plain;
-      this.disc(points[0]!, halfWidth, plain);
-      this.disc(points[points.length - 1]!, halfWidth, plain);
+      // Round ends fill the gaps where pieces meet. Same surface, but never with lane markings.
+      const surface = code % 10;
+      const cap = surface === SURFACE.asphalt ? code - surface + SURFACE.plain : code;
+      this.fadeAt = () => 0;
+      this.disc(points[0]!, halfWidth, cap);
+      this.disc(points[points.length - 1]!, halfWidth, cap);
     }
   }
 
@@ -527,6 +540,7 @@ class Ribbons {
     for (const [p, uv] of verts) {
       this.pos.push(p[0], 0, p[1]);
       this.lane.push(uv[0], uv[1], hw, code);
+      this.clear.push(this.fadeAt(uv[1]));
     }
   }
 
@@ -537,6 +551,7 @@ class Ribbons {
     for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
     g.setAttribute('normal', new BufferAttribute(normals, 3));
     g.setAttribute('lane', new BufferAttribute(new Float32Array(this.lane), 4));
+    g.setAttribute('clear', new BufferAttribute(new Float32Array(this.clear), 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -549,10 +564,44 @@ export interface RoadMeshes {
   over: BufferGeometry;
 }
 
-export function buildRoads(roads: Road[]): RoadMeshes {
+/**
+ * Which road ends are junctions: points where three or more carriageway pieces meet (an end counts
+ * once, a road passing through counts twice). Map pieces aren't always split at junctions, hence both.
+ */
+function junctionEnds(roads: Road[]): (r: Road) => [boolean, boolean] {
+  const key = (p: Vec2) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
+  const degree = new Map<string, number>();
+  const add = (p: Vec2, n: number) => degree.set(key(p), (degree.get(key(p)) ?? 0) + n);
+  for (const r of roads) {
+    if (r.kind === 'path' || r.kind === 'rail' || r.kind === 'track') continue;
+    r.points.forEach((p, i) => add(p, i === 0 || i === r.points.length - 1 ? 1 : 2));
+  }
+  return (r) => [(degree.get(key(r.points[0]!)) ?? 0) >= 3, (degree.get(key(r.points[r.points.length - 1]!)) ?? 0) >= 3];
+}
+
+/** Polyline with extra points so no segment is longer than `max` metres. */
+function densify(points: Vec2[], max: number): Vec2[] {
+  const out: Vec2[] = [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / max);
+    for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    out.push(b);
+  }
+  return out;
+}
+
+/**
+ * Road ribbons. With `maxSegment`, long straight pieces get extra points so the ribbon can follow
+ * the terrain when draped (much cheaper than splitting the triangles afterwards).
+ */
+export function buildRoads(roads: Road[], maxSegment?: number): RoadMeshes {
   const under = new Ribbons();
   const over = new Ribbons();
-  for (const r of roads) {
+  const ends = junctionEnds(roads);
+  for (const road of roads) {
+    const r = maxSegment ? { ...road, points: densify(road.points, maxSegment) } : road;
     const hw = r.width / 2;
     if (r.kind === 'path') {
       under.ribbon(r.points, hw, SURFACE.path, true);
@@ -569,7 +618,7 @@ export function buildRoads(roads: Road[]): RoadMeshes {
     if (r.sidewalk) under.ribbon(r.points, hw + SIDEWALK, SURFACE.sidewalk, true);
     const lanes = Math.min(8, r.lanes);
     const code = SURFACE.asphalt + 10 * lanes + (r.oneway ? 100 : 0);
-    over.ribbon(r.points, hw, code, true);
+    over.ribbon(r.points, hw, code, true, ends(road));
   }
   return { under: under.geometry(), over: over.geometry() };
 }
@@ -636,4 +685,92 @@ export function buildAreas(areas: Area[]): { land: BufferGeometry; water: Buffer
     return g;
   };
   return { land: mk(land, landCol), water: mk(water) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Far-away buildings (LOD)                                            */
+/* ------------------------------------------------------------------ */
+
+/** Drop outline vertices closer than `min` metres to the previous kept one (far away, detail is noise). */
+function coarseRing(ring: Vec2[], min: number): Vec2[] {
+  const out: Vec2[] = [];
+  for (const p of ring) {
+    const q = out[out.length - 1];
+    if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) >= min) out.push(p);
+  }
+  const first = out[0];
+  const last = out[out.length - 1];
+  if (out.length > 3 && first && last && Math.hypot(first[0] - last[0], first[1] - last[1]) < min) out.pop();
+  return out.length >= 3 ? out : ring;
+}
+
+/**
+ * Cheap version of the city for distant blocks: each building is its (simplified) outline pushed up
+ * to its height with a flat top, in its facade colour. No windows, roofs, parapets or colliders,
+ * a fraction of the triangles and a much cheaper shader. Attributes: position, normal, color.
+ */
+export function buildLodBuildings(
+  buildings: Building[],
+  baseOf?: (b: Building) => number,
+  colourOf?: (b: Building) => { colour: string; brick: boolean } | undefined,
+): BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const col: number[] = [];
+  const c = new Color();
+  const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number, shade: number) => {
+    pos.push(x, y, z);
+    nrm.push(nx, ny, nz);
+    col.push(c.r * shade, c.g * shade, c.b * shade);
+  };
+  for (const b of buildings) {
+    if (b.minHeight > 2) continue; // overhangs: invisible at this distance
+    const footprint = ringArea(b.outer);
+    const look = lookFor(b, footprint);
+    const photo = b.colour ? undefined : colourOf?.(b);
+    c.set(photo?.colour ?? look.swatch[0]);
+    if (!photo) c.multiplyScalar(0.92 + hash01(b.id, 14) * 0.14);
+    const base = baseOf ? baseOf(b) : 0;
+    const top = base + b.height;
+    const ring = coarseRing(b.outer, 4);
+    // Walls: one quad per edge, facing out (rings are counter-clockwise seen from above).
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!;
+      const d = ring[(i + 1) % ring.length]!;
+      const len = Math.hypot(d[0] - a[0], d[1] - a[1]);
+      if (len < 1e-3) continue;
+      // Same outward normal and winding as the detailed walls.
+      const nx = -(d[1] - a[1]) / len;
+      const nz = (d[0] - a[0]) / len;
+      // Windows read as a slightly darker facade from afar.
+      const shade = 0.82;
+      push(a[0], base, a[1], nx, 0, nz, shade);
+      push(d[0], base, d[1], nx, 0, nz, shade);
+      push(d[0], top, d[1], nx, 0, nz, shade);
+      push(a[0], base, a[1], nx, 0, nz, shade);
+      push(d[0], top, d[1], nx, 0, nz, shade);
+      push(a[0], top, a[1], nx, 0, nz, shade);
+    }
+    // Flat top (earcut, facing up).
+    const flat: number[] = [];
+    for (const p of ring) flat.push(p[0], p[1]);
+    const tris = earcut(flat);
+    for (let t = 0; t < tris.length; t += 3) {
+      let i0 = tris[t]!;
+      let i1 = tris[t + 1]!;
+      const i2 = tris[t + 2]!;
+      const ax = flat[i1 * 2]! - flat[i0 * 2]!;
+      const az = flat[i1 * 2 + 1]! - flat[i0 * 2 + 1]!;
+      const bx = flat[i2 * 2]! - flat[i0 * 2]!;
+      const bz = flat[i2 * 2 + 1]! - flat[i0 * 2 + 1]!;
+      if (az * bx - ax * bz < 0) [i0, i1] = [i1, i0];
+      for (const i of [i0, i1, i2]) push(flat[i * 2]!, top, flat[i * 2 + 1]!, 0, 1, 0, 0.75);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  g.computeBoundingSphere();
+  return g;
 }

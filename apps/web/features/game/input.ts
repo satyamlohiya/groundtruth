@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 /** Keyboard state, read every frame by controllers. */
 export const keys = new Set<string>();
 /** Mouse movement accumulated since last read (pointer lock). */
-export const mouse = { dx: 0, dy: 0, lastMove: 0 };
+export const mouse = { dx: 0, dy: 0, lastMove: 0, /** Wheel delta since last read (zoom). */ wheel: 0 };
 
 type PressHandler = (code: string) => void;
 const pressHandlers = new Set<PressHandler>();
@@ -45,6 +45,7 @@ export function useInput(canvas: HTMLElement | null) {
   useEffect(() => {
     if (!canvas) return;
     const click = () => {
+      if (coarse()) return;
       if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {});
     };
     const move = (e: MouseEvent) => {
@@ -53,14 +54,58 @@ export function useInput(canvas: HTMLElement | null) {
       mouse.dy += e.movementY;
       mouse.lastMove = performance.now();
     };
+    const wheel = (e: WheelEvent) => {
+      mouse.wheel += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    };
     canvas.addEventListener('click', click);
+    canvas.addEventListener('wheel', wheel, { passive: true });
     window.addEventListener('mousemove', move);
     return () => {
       canvas.removeEventListener('click', click);
+      canvas.removeEventListener('wheel', wheel);
       window.removeEventListener('mousemove', move);
     };
   }, [canvas]);
 }
 
-export const axis = (neg: string[], pos: string[]) =>
-  (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
+/** Analog values (0..1) per key code from the touch joystick; they override the on/off key state. */
+export const analog = new Map<string, number>();
+
+const level = (codes: string[]) => {
+  let v = 0;
+  for (const k of codes) v = Math.max(v, analog.get(k) ?? (keys.has(k) ? 1 : 0));
+  return v;
+};
+
+export const axis = (neg: string[], pos: string[]) => level(pos) - level(neg);
+
+/**
+ * Press or release a key from on-screen controls. Dispatches a real KeyboardEvent so every
+ * listener (input state, press handlers, horn key-up, photo mode) behaves exactly as with a keyboard.
+ */
+export function virtualKey(code: string, down: boolean) {
+  if (down === keys.has(code)) return;
+  // Dispatched on the document so photo mode's capture listener sees it too; it bubbles up to window.
+  document.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }));
+}
+
+/** Tap a key (press + release). */
+export function tapKey(code: string) {
+  virtualKey(code, true);
+  virtualKey(code, false);
+}
+
+const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+/** True on phones and tablets (touch is the main pointer). */
+export function useIsTouch() {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia('(pointer: coarse)');
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    coarse,
+    () => false,
+  );
+}

@@ -1,4 +1,23 @@
 {
   "$comment": "Landmark packs: 3D models that replace the generated buildings at famous places. How to add one: docs/landmarks.md",
-  "landmarks": []
+  "landmarks": [
+    {
+      "id": "arc-du-carrousel",
+      "name": "Arc de Triomphe du Carrousel",
+      "lat": 48.861727,
+      "lon": 2.332909,
+      "height": 19.3,
+      "rotation": -62,
+      "model": "arc-du-carrousel.glb",
+      "hide": {
+        "radius": 12
+      },
+      "collider": "mesh",
+      "credit": {
+        "title": "Arc de Triomphe du Carrousel",
+        "author": "Groundtruth (modelled from its measurements)",
+        "license": "Original"
+      }
+    }
+  ]
 }

@@ -22,6 +22,7 @@ import { animateWalk, Person, type PersonParts } from './models';
 import { WATER_DEPTH } from '../scene/drape';
 import { inWater } from '../water';
 import { groundY } from '../terrain';
+import { HELI_RANGE } from './helicopter';
 
 const WALK = 3.4;
 const RUN = 7.5;
@@ -41,7 +42,9 @@ export function bodyHeading(r: { x: number; y: number; z: number; w: number }): 
 }
 
 /** Nearest parked/player car or NPC car within range of a point. */
-export function nearestCar(p: Vector3): { kind: 'vehicle' | 'npc'; id: number; dist: number } | undefined {
+export function nearestCar(
+  p: Vector3,
+): { kind: 'vehicle' | 'npc'; id: number; dist: number } | undefined {
   let best: { kind: 'vehicle' | 'npc'; id: number; dist: number } | undefined;
   for (const [id, v] of runtime.vehicles) {
     const t = v.body.translation();
@@ -59,7 +62,10 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const visual = useRef<Group>(null);
-  const parts = useMemo<PersonParts>(() => ({ root: null, legL: null, legR: null, armL: null, armR: null }), []);
+  const parts = useMemo<PersonParts>(
+    () => ({ root: null, legL: null, legR: null, armL: null, armR: null }),
+    [],
+  );
   const kcc = useRef<KinematicCharacterController | null>(null);
   const vy = useRef(0);
   const facing = useRef(runtime.startYaw);
@@ -67,6 +73,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   const phase = useRef(0);
   const { world, rapier } = useRapier();
   const mode = useGame((s) => s.mode);
+  const firstPerson = useGame((s) => s.cameraView === 'first');
 
   useEffect(() => {
     const c = world.createCharacterController(0.03);
@@ -97,14 +104,34 @@ export function Player({ spawn }: { spawn: Vec2 }) {
           exitCar();
           return;
         }
-        const near = nearestCar(new Vector3().copy(b.translation() as Vector3));
+        if (s.mode === 'heli') {
+          exitHeli(false);
+          return;
+        }
+        // The helicopter, if you're standing next to it.
+        const heli = runtime.heli;
+        const bp = b.translation();
+        if (heli) {
+          const t = heli.body.translation();
+          if (Math.hypot(t.x - bp.x, t.z - bp.z) < HELI_RANGE && Math.abs(t.y - bp.y) < 4) {
+            b.setEnabled(false);
+            s.set({ mode: 'heli', vehicleId: null });
+            return;
+          }
+        }
+        const near = nearestCar(new Vector3().copy(bp as Vector3));
         if (!near) return;
         let id = near.id;
         if (near.kind === 'npc') {
           const n = runtime.npcs.get(near.id);
           if (!n) return;
           n.hijack = true;
-          id = s.addVehicle({ p: [n.p.x, n.p.z], heading: n.heading, color: n.color, model: n.model });
+          id = s.addVehicle({
+            p: [n.p.x, n.p.z],
+            heading: n.heading,
+            color: n.color,
+            model: n.model,
+          });
           addWanted(1, 0);
         }
         if (useStatus.getState().wrecked[id]) return;
@@ -137,9 +164,35 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     };
   });
 
+  /**
+   * Climb out of the helicopter on its left. Only once landed, unless `force` (busted / wasted),
+   * which puts you on the ground below it.
+   */
+  function exitHeli(force: boolean) {
+    const s = useGame.getState();
+    const b = body.current;
+    const h = runtime.heli;
+    if (!b || !h || s.mode !== 'heli') return;
+    if (!force && (h.altitude > 1.5 || Math.hypot(h.vel.x, h.vel.z) > 4)) return;
+    const t = h.body.translation();
+    const x = t.x - Math.sin(h.yaw) * 3;
+    const z = t.z - Math.cos(h.yaw) * 3;
+    const y = force ? groundY(x, z) + 1 : t.y - 0.3;
+    b.setEnabled(true);
+    b.setTranslation({ x, y, z }, true);
+    b.setNextKinematicTranslation({ x, y, z });
+    facing.current = h.yaw;
+    vy.current = 0;
+    s.set({ mode: 'foot', vehicleId: null });
+  }
+
   /** Step out on the driver's (left) side. */
   function exitCar() {
     const s = useGame.getState();
+    if (s.mode === 'heli') {
+      exitHeli(true);
+      return;
+    }
     const b = body.current;
     if (!b || s.mode !== 'car' || s.vehicleId === null) return;
     const v = runtime.vehicles.get(s.vehicleId);
@@ -174,9 +227,19 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     // Swimming: feet below the water surface over a river/lake/sea (the riverbed is carved in physics).
     const tNow = b.translation();
     const surface = groundY(tNow.x, tNow.z);
-    const swimming = !interior.active && tNow.y - 0.88 < surface - 0.3 && inWater(useGame.getState().world, tNow.x, tNow.z);
+    const swimming =
+      !interior.active &&
+      tNow.y - 0.88 < surface - 0.3 &&
+      inWater(useGame.getState().world, tNow.x, tNow.z);
     runtime.swimming = swimming;
-    const target = len > 0 ? (swimming ? SWIM : keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK) : 0;
+    const target =
+      len > 0
+        ? swimming
+          ? SWIM
+          : keys.has('ShiftLeft') || keys.has('ShiftRight')
+            ? RUN
+            : WALK
+        : 0;
     if (len > 0) {
       mx /= len;
       mz /= len;
@@ -186,10 +249,12 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       facing.current += d * Math.min(1, dt * 12);
     }
     speed.current += (target - speed.current) * Math.min(1, dt * 10);
+    runtime.playerFacing = facing.current;
+    runtime.playerSpeed = len > 0 ? speed.current : 0;
     const grounded = c.computedGrounded();
     if (swimming) {
       // Float with the head just above the water.
-      vy.current = ((surface - 0.55 - tNow.y) * 4);
+      vy.current = (surface - 0.55 - tNow.y) * 4;
     } else {
       if (grounded) {
         vy.current = Math.max(vy.current, -1);
@@ -220,8 +285,18 @@ export function Player({ spawn }: { spawn: Vec2 }) {
         vy.current = 0;
       }
     }
-    // Safety floor just under the terrain/riverbed (interiors live far below, so no floor there).
-    if (!interior.active) ny = Math.max(groundY(nx, nz) - WATER_DEPTH - 0.5 + 0.9, ny);
+    // Safety floor (interiors live far below, so no floor there). The ground collider only blocks
+    // from above, so if it ever appears above the feet (height data arriving late, a map chunk
+    // being rebuilt under you) you'd be stuck inside the road: on land, push back up onto it.
+    if (!interior.active) {
+      const g = groundY(nx, nz);
+      const wet = swimming || inWater(useGame.getState().world, nx, nz);
+      const floor = wet ? g - WATER_DEPTH - 0.5 + 0.9 : g + 0.88 - 0.4;
+      if (ny < floor) {
+        ny = wet ? floor : g + 0.9;
+        vy.current = Math.max(vy.current, 0);
+      }
+    }
     b.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
   });
 
@@ -229,7 +304,12 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     if (!visual.current) return;
     visual.current.rotation.y = facing.current;
     phase.current += dt * speed.current * 2.6;
-    animateWalk(parts, phase.current, Math.min(1, speed.current / WALK), Math.max(0, Math.min(1, (speed.current - WALK) / (RUN - WALK))));
+    animateWalk(
+      parts,
+      phase.current,
+      Math.min(1, speed.current / WALK),
+      Math.max(0, Math.min(1, (speed.current - WALK) / (RUN - WALK))),
+    );
   });
 
   return (
@@ -241,7 +321,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       enabledRotations={[false, false, false]}
     >
       <CapsuleCollider ref={collider} args={[0.55, 0.32]} />
-      <group ref={visual} position={[0, -0.88, 0]} visible={mode === 'foot'}>
+      <group ref={visual} position={[0, -0.88, 0]} visible={mode === 'foot' && !firstPerson}>
         <Person parts={parts} shirt="#e0642b" pants="#2a3448" skin="#c99a78" variant="remy" />
       </group>
     </RigidBody>

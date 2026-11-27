@@ -1,4 +1,5 @@
-import { Color, MeshStandardMaterial, type IUniform } from 'three';
+import { Color, MeshLambertMaterial, MeshStandardMaterial, type IUniform } from 'three';
+import { attachFacades, FACADE_GLSL } from './facades';
 import { attachTextures, TEX, TEX_BUMP_GLSL, TEX_GLSL } from './textures';
 
 /** Shared uniforms: 0 = day, 1 = night (windows light up, markings glow a bit). */
@@ -21,6 +22,7 @@ export function createBuildingMaterial() {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = sharedUniforms.uNight;
     attachTextures(shader);
+    attachFacades(shader);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -32,6 +34,7 @@ export function createBuildingMaterial() {
         '#include <common>',
         `#include <common>
 ${TEX_GLSL}
+${FACADE_GLSL}
 varying vec4 vFacade;
 varying vec4 vFacade2;
 varying vec3 vBPos;
@@ -41,6 +44,8 @@ float gRefl = 0.0;
 float gLit = 0.0;
 float gShopLit = 0.0;
 vec3 gShopCol = vec3(1.0, 0.88, 0.68);
+// Lit windows: modulated by the facade photo (curtains, glazing bars) on kit facades.
+vec3 gWinTex = vec3(1.0);
 float gGlassRough = 0.15;
 float bHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -110,6 +115,62 @@ float bLine(float d, float w, float aa) {
     shade *= 1.0 - 0.15 * (1.0 - bLine(fract(col) - 0.5, 0.46, 0.03));
     base *= mix(0.95, shade, fine);
     base *= 0.92 + 0.12 * bNoise(vBPos.xz * 0.5);
+  } else if (uFacReady > 0.5 && style > 0.5 && style < 3.5 && !(style > 1.5 && style < 2.5 && H > 28.0) && density >= 0.0 && mat < 3.5 && H > 7.5 && H < 45.0) {
+    // (Punched or ribbon windows, mid-rise, not a glass tower; short walls too, so a building
+    // never mixes kit and procedural faces.)
+    // ---- Facade kit (photo bands from tools/facades): ground floor, repeated floors, top ----
+    vec4 kit = uFacKits[int(min(floor(bHash(vec2(seed, 41.0)) * uFacKitCount), uFacKitCount - 1.0))];
+    float gl = kit.x;
+    float uu = u + seed * 23.0;
+    // Shops: a different shopfront every 7 m (a row of shops, not one shop repeated), each
+    // stretched a little to fill its slot.
+    const float SHOP_W = 7.0;
+    bool shopRow = shop > 0.5 && uFacShops.y > 0.5;
+    if (shopRow) gl = uFacShops.x + min(floor(bHash(vec2(floor(uu / SHOP_W), seed + 43.0)) * uFacShops.y), uFacShops.y - 1.0);
+    vec2 gS = uFacSize[int(gl)];
+    vec2 mS = uFacSize[int(kit.y)];
+    vec2 tS = uFacSize[int(kit.z)];
+    // Shopfronts are a standard 4.2 m tall; residential ground floors keep their own proportion.
+    float Gh = shop > 0.5 ? 4.2 : gS.y;
+    float Gw = shopRow ? SHOP_W : gS.x * Gh / gS.y;
+    float Th = H > Gh + mS.y + tS.y ? tS.y : 0.0;
+    float span = max(H - Gh - Th, 0.01);
+    float floors = max(1.0, floor(span / mS.y + 0.5));
+    float Fh = span / floors;
+    vec4 t;
+    float fl = 0.0;
+    float isGround = 0.0;
+    float isTop = 0.0;
+    if (y < Gh) {
+      t = facSample(gl, vec2(uu / Gw, y / Gh));
+      isGround = 1.0;
+    } else if (y > H - Th) {
+      t = facSample(kit.z, vec2(uu / tS.x, (y - (H - Th)) / Th));
+      isTop = 1.0;
+    } else {
+      // Floors stretched a little so a whole number fits between the ground floor and the top.
+      t = facSample(kit.y, vec2(uu / mS.x, (y - Gh) / Fh));
+      fl = floor((y - Gh) / Fh);
+    }
+    // Small per-building variation in tone; grime at street level.
+    base = t.rgb * (0.9 + 0.16 * bHash(vec2(seed, 45.0)));
+    base *= mix(0.8, 1.0, smoothstep(0.0, 1.6, y));
+    // Top bands: dark cornices and slate read as "glass" in the mask; never light them up.
+    float glass = t.a * (1.0 - isTop * 0.7);
+    gGlass = glass;
+    gWinTex = t.rgb * 1.3 + 0.05;
+    gRefl = 0.4;
+    gGlassRough = 0.12;
+    // Night: a random third of the windows lit (roughly one id per window bay and floor).
+    float winId = floor(uu / 1.7) * 7.0 + fl * 13.0;
+    float litHash = bHash(vec2(winId, seed * 9.0));
+    gLit = (1.0 - isGround) * (1.0 - isTop) * step(0.64, litHash) * glass * (0.45 + 0.55 * fract(litHash * 7.3));
+    if (shop > 0.5 && isGround > 0.5) {
+      float open = step(0.3, bHash(vec2(floor(uu / Gw), seed * 5.0)));
+      // The lit interior is the photo itself, brightened (bread, bistro lamps...), not a flat colour.
+      gShopLit = glass * open;
+      gShopCol = t.rgb * 1.25 + vec3(0.05, 0.035, 0.015);
+    }
   } else {
     // ---- Wall material ----
     if (uTexReady > 0.5) {
@@ -343,12 +404,12 @@ float bLine(float d, float w, float aa) {
   totalEmissiveRadiance += skyC * (0.02 + 0.3 * fres) * gGlass * gRefl;
   // Mostly warm interiors, some cool white offices / TV glow.
   vec3 litC = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, fract(gLit * 13.7 + vFacade.w * 3.0)));
-  totalEmissiveRadiance += litC * gLit * uNight * 0.55;
+  totalEmissiveRadiance += litC * gWinTex * gLit * uNight * 0.55;
   totalEmissiveRadiance += gShopCol * gShopLit * uNight * 0.38;
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'building-tex-v7';
+  m.customProgramCacheKey = () => 'building-tex-v12';
   return m;
 }
 
@@ -364,14 +425,17 @@ export function createRoadMaterial() {
     shader.uniforms.uWet = sharedUniforms.uWet;
     attachTextures(shader);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 lane;\nvarying vec4 vLane;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 lane;\nattribute float clear;\nvarying vec4 vLane;\nvarying float vClear;\nvarying vec2 vRoadXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;\nvClear = clear;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRoadXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 ${TEX_GLSL}
 varying vec4 vLane;
+varying float vClear;
+varying vec2 vRoadXZ;
 uniform float uNight;
 uniform float uWet;
 float gMark = 0.0;
@@ -401,13 +465,15 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
   float lanes = mod(floor(code / 10.0), 10.0);
   float oneway = step(100.0, code);
   float aa = max(fwidth(across), 0.02);
-  float grain = noise2(floor(vec2(across, along) * 6.0)) * 0.05;
+  // Surfaces are textured in world space, so pieces, junctions and end caps join seamlessly.
+  vec2 wuv = vRoadXZ;
+  float grain = noise2(floor(wuv * 6.0)) * 0.05;
   vec3 c;
   if (surface < 0.5 || surface > 4.5) {
     c = vec3(0.23, 0.235, 0.245) + grain;
     if (uTexReady > 0.5) {
       gTexLayer = ${TEX.asphalt}.0;
-      gTexUV = vec2(across, along);
+      gTexUV = wuv;
       gTexBump = 0.7;
       c = texTint(gTexLayer, gTexUV, vec3(0.2, 0.205, 0.215));
     }
@@ -435,6 +501,8 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
         }
       }
       if (hw > 2.6) m = max(m, lineMask(abs(across), hw - 0.35, 0.07, aa));
+      // No lane/edge lines inside junctions (they'd be drawn across the crossing road).
+      m *= smoothstep(5.0, 8.0, vClear);
       gMark = m;
       c = mix(c, mc, m * 0.9);
     }
@@ -444,7 +512,7 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
     c = vec3(0.62, 0.6, 0.57) + grain - joint * 0.08;
     if (uTexReady > 0.5) {
       gTexLayer = ${TEX.sidewalk}.0;
-      gTexUV = vec2(across, along);
+      gTexUV = wuv;
       gTexBump = 0.9;
       c = texTint(gTexLayer, gTexUV, vec3(0.56, 0.55, 0.52));
     }
@@ -452,7 +520,7 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
     c = vec3(0.7, 0.66, 0.58) + grain;
     if (uTexReady > 0.5) {
       gTexLayer = ${TEX.cobbles}.0;
-      gTexUV = vec2(across, along);
+      gTexUV = wuv;
       gTexBump = 1.0;
       c = texTint(gTexLayer, gTexUV, vec3(0.6, 0.57, 0.52));
     }
@@ -466,14 +534,14 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
     c = vec3(0.55, 0.47, 0.36) + grain;
     if (uTexReady > 0.5) {
       gTexLayer = ${TEX.dirt}.0;
-      gTexUV = vec2(across, along);
+      gTexUV = wuv;
       gTexBump = 1.0;
       c = texTint(gTexLayer, gTexUV, vec3(0.5, 0.42, 0.32));
     }
   }
   // Rain: darker, glossy surface with puddles (still water is near-mirror).
   if (uWet > 0.001) {
-    float puddle = smoothstep(0.62, 0.72, vnoise(vec2(across, along) * 0.35) * 0.7 + vnoise(vec2(across, along) * 1.3) * 0.3);
+    float puddle = smoothstep(0.62, 0.72, vnoise(wuv * 0.35) * 0.7 + vnoise(wuv * 1.3) * 0.3);
     puddle *= step(surface, 0.5) + step(4.5, surface);
     c *= mix(1.0, 0.62, uWet);
     c = mix(c, c * 0.55, puddle * uWet);
@@ -489,6 +557,37 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.25) * gMark * uNight;',
       );
   };
-  m.customProgramCacheKey = () => 'road-tex-v3';
+  m.customProgramCacheKey = () => 'road-tex-v4';
   return m;
 }
+
+/**
+ * Far-away buildings (see buildLodBuildings): vertex colour, Lambert lighting (much cheaper than the
+ * facade shader), and at night a scatter of lit windows so distant blocks aren't black boxes.
+ */
+export function createLodBuildingMaterial() {
+  const m = new MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = sharedUniforms.uNight;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLodPos;\nvarying float vLodWall;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvLodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvLodWall = 1.0 - abs(normal.y);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vLodPos;\nvarying float vLodWall;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (uNight > 0.01 && vLodWall > 0.5) {
+  vec2 cell = vec2(floor((vLodPos.x + vLodPos.z) / 3.0), floor(vLodPos.y / 3.3));
+  float lit = step(0.64, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453));
+  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * lit * uNight * 0.8;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'lod-building-v1';
+  return m;
+}
+

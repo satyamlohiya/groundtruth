@@ -61,7 +61,8 @@ export function PhotoOverlay() {
           </Button>
         </div>
         <div className="mt-2 text-center text-[11px] text-zinc-300 drop-shadow">
-          WASD move · Q/E down/up · mouse or arrows look · Shift fast
+          <span className="touch:hidden">WASD move · Q/E down/up · mouse or arrows look · Shift fast</span>
+          <span className="hidden touch:inline">Left stick moves · drag on the right to look</span>
         </div>
       </div>
     </>

@@ -1,5 +1,6 @@
 'use client';
 
+import { prof } from '../prof';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, TrimeshCollider } from '@react-three/rapier';
@@ -196,26 +197,67 @@ function propMatrix(pl: Placement, part: Part, out: Matrix4) {
 }
 
 /** One InstancedMesh per part of a prop kind. */
-function PropSet({ parts, items }: { parts: Part[]; items: Placement[] }) {
+function PropSet({ parts, items, from = 0, to = PROP_DRAW_DISTANCE }: { parts: Part[]; items: Placement[]; from?: number; to?: number }) {
   if (items.length === 0) return null;
   return (
     <>
       {parts.map((part, i) => (
-        <PartInstances key={i} part={part} items={items} />
+        <PartInstances key={i} part={part} items={items} from={from} to={to} />
       ))}
     </>
   );
 }
 
-function PartInstances({ part, items }: { part: Part; items: Placement[] }) {
+/**
+ * Detailed model up close, the simple procedural version further out (a lamp model is ~2500
+ * triangles, the procedural one ~100). Without a model (still loading / missing) only the simple one.
+ */
+function LodPropSet({ model, simple, items }: { model: Part[]; simple: Part[]; items: Placement[] }) {
+  if (model === simple) return <PropSet parts={simple} items={items} />;
+  return (
+    <>
+      <PropSet parts={model} items={items} to={PROP_DETAIL_DISTANCE} />
+      <PropSet parts={simple} items={items} from={PROP_DETAIL_DISTANCE} />
+    </>
+  );
+}
+
+/** Street furniture is only drawn this close to the player (it's lost in the fog further out anyway). */
+const PROP_DRAW_DISTANCE = 160;
+/** Detailed prop models within this distance, simple shapes beyond. */
+const PROP_DETAIL_DISTANCE = 45;
+/** Re-pick the drawn instances after moving this far. */
+const PROP_REFRESH_MOVE = 12;
+
+/**
+ * One part of a prop kind, instanced. Detailed models × thousands of placements across the loaded
+ * map would be tens of millions of triangles (drawn again for shadows and AO), so only the
+ * instances near the player are kept in the buffer.
+ */
+function PartInstances({ part, items, from, to }: { part: Part; items: Placement[]; from: number; to: number }) {
   const ref = useRef<InstancedMesh>(null);
-  useLayoutEffect(() => {
+  const matrices = useMemo(() => items.map((pl) => propMatrix(pl, part, new Matrix4())), [items, part]);
+  const last = useRef({ x: Infinity, z: Infinity });
+  const refresh = (force: boolean) => {
     const mesh = ref.current;
     if (!mesh) return;
-    items.forEach((pl, i) => mesh.setMatrixAt(i, propMatrix(pl, part, m4)));
+    const f = runtime.focus;
+    if (!force && Math.hypot(f.x - last.current.x, f.z - last.current.z) < PROP_REFRESH_MOVE) return;
+    last.current = { x: f.x, z: f.z };
+    const lo2 = from * from;
+    const hi2 = to * to;
+    let k = 0;
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i]!.p;
+      const d2 = (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2;
+      if (d2 >= lo2 && d2 < hi2) mesh.setMatrixAt(k++, matrices[i]!);
+    }
+    mesh.count = k;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [items, part]);
+  };
+  useLayoutEffect(() => refresh(true), [matrices, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFrame(() => refresh(false));
   return <instancedMesh ref={ref} args={[part.geometry, part.material, items.length]} castShadow={!!part.shadow} receiveShadow frustumCulled />;
 }
 
@@ -228,8 +270,8 @@ const OFF = { red: new Color('#2a0b08'), amber: new Color('#2a1d05'), green: new
 const LAMP_LIGHTS = 6;
 
 export function StreetProps({ world }: { world: World }) {
-  const signals = useMemo(() => buildSignals(world), [world]);
-  const layout = useMemo(() => layoutProps(world, signals), [world, signals]);
+  const signals = useMemo(() => prof('buildSignals', () => buildSignals(world)), [world]);
+  const layout = useMemo(() => prof('layoutProps', () => layoutProps(world, signals)), [world, signals]);
   const models = usePropModels();
   const sets = useMemo(() => {
     const get = (k: PropKind) => models?.[k];
@@ -343,13 +385,13 @@ export function StreetProps({ world }: { world: World }) {
       <mesh geometry={markings} renderOrder={-15} receiveShadow>
         <meshStandardMaterial color="#ecebe4" roughness={0.75} depthWrite={false} />
       </mesh>
-      <PropSet key={`lamp-${sets.lamp.length}`} parts={sets.lamp} items={layout.lamps} />
+      <LodPropSet key={`lamp-${sets.lamp.length}`} model={sets.lamp} simple={LAMP} items={layout.lamps} />
       <PropSet parts={SIGNAL} items={layout.signals} />
-      <PropSet key={`bench-${sets.bench.length}`} parts={sets.bench} items={layout.benches} />
-      <PropSet key={`bin-${sets.bin.length}`} parts={sets.bin} items={layout.bins} />
-      <PropSet key={`hydrant-${sets.hydrant.length}`} parts={sets.hydrant} items={layout.hydrants} />
+      <LodPropSet key={`bench-${sets.bench.length}`} model={sets.bench} simple={BENCH} items={layout.benches} />
+      <LodPropSet key={`bin-${sets.bin.length}`} model={sets.bin} simple={BIN} items={layout.bins} />
+      <LodPropSet key={`hydrant-${sets.hydrant.length}`} model={sets.hydrant} simple={HYDRANT} items={layout.hydrants} />
       <PropSet parts={BOLLARD} items={layout.bollards} />
-      <PropSet key={`shelter-${sets.shelter.length}`} parts={sets.shelter} items={layout.shelters} />
+      <LodPropSet key={`shelter-${sets.shelter.length}`} model={sets.shelter} simple={SHELTER} items={layout.shelters} />
       <RealSigns signs={layout.signs} />
       {layout.signals.length > 0 && <instancedMesh ref={lampRef} args={[lampGeo, signalLamp, layout.signals.length * 3]} />}
       {Array.from({ length: LAMP_LIGHTS }, (_, i) => (

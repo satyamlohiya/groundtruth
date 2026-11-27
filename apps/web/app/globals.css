@@ -13,6 +13,10 @@ body {
   inset: 0;
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  /* No browser pan / pinch zoom / double-tap zoom over the game. */
+  touch-action: none;
 }
 
 /* Minimap: hide maplibre's logo/attribution chrome inside the small HUD circle (credited in the HUD). */
@@ -25,3 +29,8 @@ body {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(300%); }
 }
+
+/* Short screens (phones held sideways): compact HUD. */
+@custom-variant short (@media (max-height: 520px));
+/* Touch devices (phones, tablets): on-screen controls instead of keyboard hints. */
+@custom-variant touch (@media (pointer: coarse));

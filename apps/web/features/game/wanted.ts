@@ -19,7 +19,12 @@ interface StatusState {
   overlay: Overlay;
 }
 
-export const useStatus = create<StatusState>(() => ({ carHealth: {}, wrecked: {}, searching: false, overlay: null }));
+export const useStatus = create<StatusState>(() => ({
+  carHealth: {},
+  wrecked: {},
+  searching: false,
+  overlay: null,
+}));
 
 /** Police bodies by id (for sight checks, busting and rams). */
 export const policeBodies = new Map<number, RapierRigidBody>();
@@ -36,6 +41,7 @@ export function addWanted(n = 1, cooldownMs = 2500) {
   if (now - lastStarAt < cooldownMs) return;
   lastStarAt = now;
   const s = useGame.getState();
+  if (s.cheats.noPolice) return;
   if (useStatus.getState().overlay) return;
   s.set({ wanted: Math.min(5, s.wanted + n) });
   useStatus.setState({ searching: false });
@@ -60,7 +66,7 @@ export function damagePlayer(amount: number, cooldownMs = 0) {
   if (now - lastHurtAt < cooldownMs) return;
   lastHurtAt = now;
   const s = useGame.getState();
-  if (useStatus.getState().overlay || amount <= 0) return;
+  if (s.cheats.godMode || useStatus.getState().overlay || amount <= 0) return;
   s.set({ health: Math.max(0, s.health - amount) });
 }
 
@@ -70,6 +76,8 @@ export const carHealthOf = (id: number) => useStatus.getState().carHealth[id] ??
 export function damageCar(id: number, amount: number): number {
   const st = useStatus.getState();
   if (st.wrecked[id]) return 0;
+  const g = useGame.getState();
+  if (g.cheats.ironCar && g.mode === 'car' && g.vehicleId === id) return st.carHealth[id] ?? 100;
   const h = Math.max(0, (st.carHealth[id] ?? 100) - amount);
   useStatus.setState({ carHealth: { ...st.carHealth, [id]: h } });
   return h;
@@ -77,7 +85,10 @@ export function damageCar(id: number, amount: number): number {
 
 export function markWrecked(id: number) {
   const st = useStatus.getState();
-  useStatus.setState({ wrecked: { ...st.wrecked, [id]: true }, carHealth: { ...st.carHealth, [id]: 0 } });
+  useStatus.setState({
+    wrecked: { ...st.wrecked, [id]: true },
+    carHealth: { ...st.carHealth, [id]: 0 },
+  });
 }
 
 export function showOverlay(kind: 'wasted' | 'busted') {

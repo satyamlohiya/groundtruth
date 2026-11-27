@@ -100,6 +100,37 @@ interface Seg {
   oneway: boolean;
 }
 
+/** Points in a hash grid, for "is anything within r of p?" checks. */
+class PointGrid {
+  private cells = new Map<string, Vec2[]>();
+  constructor(private readonly cell: number) {}
+
+  add(p: Vec2) {
+    const k = `${Math.floor(p[0] / this.cell)},${Math.floor(p[1] / this.cell)}`;
+    let l = this.cells.get(k);
+    if (!l) this.cells.set(k, (l = []));
+    l.push(p);
+  }
+
+  /** Any point within `r` of `p` (a circle if `round`, else the square |dx|, |dz| < r). */
+  anyWithin(p: Vec2, r: number, round: boolean): boolean {
+    const x0 = Math.floor((p[0] - r) / this.cell);
+    const x1 = Math.floor((p[0] + r) / this.cell);
+    const z0 = Math.floor((p[1] - r) / this.cell);
+    const z1 = Math.floor((p[1] + r) / this.cell);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        for (const q of this.cells.get(`${x},${z}`) ?? []) {
+          const dx = Math.abs(q[0] - p[0]);
+          const dz = Math.abs(q[1] - p[1]);
+          if (dx < r && dz < r && (!round || dx * dx + dz * dz < r * r)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
+
 /** Unit right-of-travel normal for direction d: (-dz, dx). */
 const right = (d: Vec2): Vec2 => [-d[1], d[0]];
 const yawOf = (v: Vec2) => Math.atan2(-v[1], v[0]);
@@ -111,18 +142,27 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
   const ext = world.extent;
   const side = world.place.drivingSide === 'left' ? -1 : 1;
   const junctionPts = world.graph.nodes.filter((n) => n.out.length >= 3).map((n) => n.p);
-  const nearJunction = (p: Vec2, r: number) => junctionPts.some((j) => Math.abs(j[0] - p[0]) < r && Math.abs(j[1] - p[1]) < r && Math.hypot(j[0] - p[0], j[1] - p[1]) < r);
-  const taken: Vec2[] = [];
+  // Grid lookups: with thousands of props and junctions, scanning every one per check was quadratic.
+  const junctionGrid = new PointGrid(20);
+  for (const j of junctionPts) junctionGrid.add(j);
+  const nearJunction = (p: Vec2, r: number) => junctionGrid.anyWithin(p, r, true);
+  const taken = new PointGrid(6);
   const free = (p: Vec2, clearance: number) => {
     if (p[0] < ext.minX + 5 || p[0] > ext.maxX - 5 || p[1] < ext.minZ + 5 || p[1] > ext.maxZ - 5) return false;
     if (buildings.contains(p)) return false;
     if (roadIndex.onRoad(p, 0.25)) return false;
-    if (taken.some((t) => Math.abs(t[0] - p[0]) < clearance && Math.abs(t[1] - p[1]) < clearance)) return false;
+    if (taken.anyWithin(p, clearance, false)) return false;
     return true;
   };
-  const take = (p: Vec2) => taken.push(p);
+  const take = (p: Vec2) => taken.add(p);
 
   /* ---- Signals, crosswalks, stop lines ---- */
+  const crossings: Vec2[] = [];
+  // A crossing must not land inside another junction or on top of another crossing
+  // (close junctions, dual carriageways, roundabouts).
+  const crossingClear = (p: Vec2, own: number) =>
+    !signals.junctions.some((o, oi) => oi !== own && Math.hypot(o.p[0] - p[0], o.p[1] - p[1]) < o.crossHalf + 4) &&
+    !crossings.some((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) < 8);
   for (const [ji, j] of signals.junctions.entries()) {
     for (const a of j.approaches) {
       const n = right(a.dir);
@@ -143,6 +183,8 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
       if (arm.length < d + 4 || arm.width < 5) continue;
       const s = sampleAt(arm.points, d);
       const n = right(s.dir);
+      if (!crossingClear(s.p, ji)) continue;
+      crossings.push(s.p);
       // Zebra: 0.5 m bars every metre across the road, 3 m long.
       for (let x = -arm.width / 2 + 0.6; x <= arm.width / 2 - 0.5; x += 1) {
         out.markings.push(quad(s.p, s.dir, n, -1.5, 1.5, x, x + 0.5));

@@ -103,3 +103,60 @@ export class RoadClearance {
     return true;
   }
 }
+
+/**
+ * Narrow roads that are wider than the gap between the buildings along them (road widths are
+ * estimates from the road class; old-town streets are often narrower), and drop sidewalks where
+ * there's no room. Without this, buildings stand on the carriageway.
+ *
+ * Per road: free space to the nearest building on each side, sampled every few metres away from
+ * the ends (junction corners are legitimately close); a low percentile is used so one odd sample
+ * (a kiosk, a footprint error) doesn't shrink the whole street.
+ */
+export function fitRoadsToBuildings(roads: Road[], buildings: BuildingIndex, minWidth = 3): void {
+  const STEP = 4;
+  const END_SKIP = 8;
+  for (const r of roads) {
+    if (r.kind === 'path' || r.kind === 'rail' || r.kind === 'track' || r.bridge) continue;
+    const half = r.width / 2;
+    const look = half + 1; // only care whether a building comes within the carriageway (+1 m)
+    const free: number[] = [];
+    let total = 0;
+    for (let i = 1; i < r.points.length; i++) total += Math.hypot(r.points[i]![0] - r.points[i - 1]![0], r.points[i]![1] - r.points[i - 1]![1]);
+    if (total < 2 * END_SKIP + STEP) continue;
+    let along = 0;
+    for (let i = 1; i < r.points.length; i++) {
+      const a = r.points[i - 1]!;
+      const b = r.points[i]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-6) continue;
+      const dx = (b[0] - a[0]) / len;
+      const dz = (b[1] - a[1]) / len;
+      for (let t = (STEP - (along % STEP)) % STEP; t < len; t += STEP) {
+        const s = along + t;
+        if (s < END_SKIP || s > total - END_SKIP) continue;
+        const p: Vec2 = [a[0] + dx * t, a[1] + dz * t];
+        // If the centre line itself is inside a building, the map data is off here: skip the sample.
+        if (buildings.contains(p)) continue;
+        let d = look;
+        for (const side of [-1, 1]) {
+          for (let k = 0.5; k < d; k += 0.5) {
+            if (buildings.contains([p[0] - dz * k * side, p[1] + dx * k * side])) {
+              d = k;
+              break;
+            }
+          }
+        }
+        free.push(d);
+      }
+      along += len;
+    }
+    if (free.length < 3) continue;
+    free.sort((p, q) => p - q);
+    const room = free[Math.floor(free.length * 0.2)]!;
+    if (room >= look) continue;
+    // Narrower carriageway (keeping a little gap to the walls); no sidewalk squeezed in.
+    r.width = Math.max(minWidth, Math.min(r.width, 2 * room - 0.4));
+    r.sidewalk = false;
+  }
+}

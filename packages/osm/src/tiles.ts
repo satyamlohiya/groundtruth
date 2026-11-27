@@ -2,7 +2,7 @@ import { classifyRings, VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation } from './geom.ts';
 import { Projection } from './projection.ts';
-import { BuildingIndex, RoadClearance } from './spatial.ts';
+import { BuildingIndex, fitRoadsToBuildings, RoadClearance } from './spatial.ts';
 import { stitchRoads } from './stitch.ts';
 import { areaKind, LEFT_HAND_TRAFFIC, roadInfo } from './tags.ts';
 import type { Building, Chunk, LatLon, Place, Poi, Rect, Vec2, World } from './types.ts';
@@ -364,6 +364,13 @@ function dedupeBuildings(list: Building[]): Building[] {
 
 // Ids for features without an OSM id, unique for the session.
 let synthetic = 1;
+/**
+ * Start this thread's made-up ids at `base`. A tile-parsing worker has its own counter, so it must
+ * use a range that can't collide with the main thread's (which stitches roads with the same scheme).
+ */
+export function setSyntheticIdBase(base: number) {
+  synthetic = Math.max(synthetic, base);
+}
 /** Same position (to ~0.3 m) = same node, across tiles: joins roads at seams and shared vertices. */
 const vertexIds = new Map<string, number>();
 function nodeId(p: Vec2) {
@@ -537,6 +544,7 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   // Street trees: every ~14 m along the outer edge of sidewalks, kept out of buildings.
   const inRect = (q: Vec2) => q[0] >= rect.minX && q[0] <= rect.maxX && q[1] >= rect.minZ && q[1] <= rect.maxZ;
   const bindex = new BuildingIndex(buildings);
+  fitRoadsToBuildings(roads, bindex);
   for (const r of roads) {
     if (!r.sidewalk || r.kind === 'primary' || r.bridge) continue;
     const off = r.width / 2 + 2.6;

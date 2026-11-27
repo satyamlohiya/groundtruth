@@ -6,6 +6,7 @@ import { closestOnSegment, type World } from '@groundtruth/osm';
 import { bodyHeading, nearestCar } from './entities/player';
 import { interiorPrompt } from './interiors/interiors';
 import { runtime } from './runtime';
+import { HELI_RANGE } from './entities/helicopter';
 import { useGame } from './store';
 
 /** Copies live game state into the store ~10x a second for the React HUD. */
@@ -23,7 +24,13 @@ export function HudSync({ world, onPrompt }: { world: World; onPrompt: (p: strin
     const f = runtime.focus;
     let heading = runtime.cameraYaw;
     let speed = 0;
-    if (s.mode === 'car' && s.vehicleId !== null) {
+    let altitude = 0;
+    if (s.mode === 'heli' && runtime.heli) {
+      const h = runtime.heli;
+      heading = h.yaw;
+      speed = Math.hypot(h.vel.x, h.vel.z) * 3.6;
+      altitude = Math.max(0, h.altitude);
+    } else if (s.mode === 'car' && s.vehicleId !== null) {
       const v = runtime.vehicles.get(s.vehicleId);
       if (v) {
         heading = bodyHeading(v.body.rotation());
@@ -46,14 +53,24 @@ export function HudSync({ world, onPrompt }: { world: World; onPrompt: (p: strin
       }
       street.current = name;
     }
-    s.set({ hud: { x: f.x, z: f.z, heading, cameraHeading: runtime.cameraYaw, speed, street: street.current } });
+    s.set({ hud: { x: f.x, z: f.z, heading, cameraHeading: runtime.cameraYaw, speed, altitude, street: street.current } });
 
     let p: string | null = null;
     if (s.mode === 'foot') {
       // A door right next to you wins over a car nearby.
       p = interiorPrompt();
+      const heli = runtime.heli;
+      if (!p && heli) {
+        const t = heli.body.translation();
+        if (Math.hypot(t.x - f.x, t.z - f.z) < HELI_RANGE && Math.abs(t.y - f.y - 1.5) < 4) p = 'Press F to fly the helicopter';
+      }
       const near = p ? undefined : nearestCar(f);
       if (near) p = near.kind === 'npc' ? 'Press F to take this car' : 'Press F to get in';
+    } else if (s.mode === 'heli' && runtime.heli) {
+      const h = runtime.heli;
+      if (h.rotor < 0.9 && h.altitude < 0.5) p = 'Rotor spinning up…';
+      else if (h.altitude < 1.5) p = 'Press F to get out · Space to take off';
+      else p = null;
     } else p = null;
     if (p !== prompt.current) {
       prompt.current = p;

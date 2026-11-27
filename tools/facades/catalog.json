@@ -1,0 +1,830 @@
+{
+  "$comment": "Facade kits generated with the local Z-Image Turbo model (node tools/facades/make.ts). Each render is a front-on elevation; crops (fractions of the image, x0 y0 x1 y1) cut it into a ground floor band, one repeatable middle floor and a top band. See docs/facades.md.",
+  "style": "flat orthographic architectural elevation photograph of SUBJECT, viewed exactly straight on and centred, no perspective, no vanishing point, even overcast daylight, the facade fills the whole frame edge to edge, no sky, no street, no people, no cars, no trees, no signs, no text, no logos, sharp realistic detail",
+  "size": 768,
+  "renders": [
+    {
+      "key": "paris_a",
+      "seed": 31,
+      "subject": "a Parisian Haussmann apartment building facade in pale cream limestone, exactly three tall French windows per floor evenly spaced, five floors of identical windows, continuous wrought iron balconies on the second and fifth floors, carved stone ledges between floors, a grey zinc mansard roof with dormer windows at the top, a stone ground floor with a large wooden carriage door"
+    },
+    {
+      "key": "paris_b",
+      "seed": 47,
+      "subject": "a Parisian Haussmann apartment building facade in warm beige limestone, exactly three tall windows per floor with small wrought iron railings, five identical floors, stone window surrounds with carved keystones, a slate grey mansard roof with round dormers at the top, a rusticated stone ground floor"
+    },
+    {
+      "key": "paris_c",
+      "seed": 58,
+      "subject": "a Parisian 19th century apartment building facade with off-white painted plaster, exactly three windows per floor with grey wooden shutters folded open, five identical floors, simple stone sills, a grey zinc roof with small dormers at the top, a plain stone ground floor"
+    },
+    {
+      "key": "paris_d",
+      "seed": 72,
+      "subject": "a grand Parisian Haussmann corner building facade in light golden limestone, exactly three windows per floor with ornate wrought iron balconies on every floor, five floors, a heavy carved cornice, a dark zinc mansard roof at the top"
+    },
+    {
+      "key": "paris_shop_cafe",
+      "seed": 81,
+      "subject": "the ground floor of a Paris building: a traditional Parisian cafe front with large windows, a dark red canvas awning, small bistro interior visible, cream stone pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "paris_shop_bakery",
+      "seed": 82,
+      "subject": "the ground floor of a Paris building: a traditional Parisian bakery shopfront painted dark green with gold trim, a glass door in the middle and two display windows with bread, cream stone pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "paris_shop_boutique",
+      "seed": 83,
+      "subject": "the ground floor of a Paris building: an elegant black painted boutique shopfront with two tall display windows and a glass door, warm lighting inside, cream stone pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "paris_shop_pharmacy",
+      "seed": 84,
+      "subject": "the ground floor of a Paris building: a modern Parisian pharmacy shopfront with wide glass windows and a sliding glass door, white interior shelves, light stone pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "paris_shop_bistro",
+      "seed": 85,
+      "subject": "the ground floor of a Paris building: a Parisian bistro front with dark wood frames, folding glass windows, a navy blue awning, stone pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "london_a",
+      "seed": 101,
+      "subject": "a Georgian London terraced house facade in yellow London stock brick, exactly three tall white sash windows per floor evenly spaced, four identical upper floors, thin white stone bands between floors, a plain parapet with a stone coping at the top, a white painted stucco ground floor with a black front door"
+    },
+    {
+      "key": "london_b",
+      "seed": 102,
+      "subject": "a Victorian London mansion block facade in red brick with white stone dressings, exactly three white sash windows per floor evenly spaced, five identical floors, stone window surrounds and string courses, a decorative brick and stone parapet gable at the top, a stone ground floor"
+    },
+    {
+      "key": "london_c",
+      "seed": 103,
+      "subject": "a white painted stucco terrace facade in Kensington London, exactly three tall sash windows per floor evenly spaced, five identical floors, black iron balconettes, a heavy white cornice and balustrade at the top, a rusticated white ground floor"
+    },
+    {
+      "key": "london_d",
+      "seed": 104,
+      "subject": "an Edwardian London mansion block facade in pale Portland stone, exactly three white sash windows per floor evenly spaced, six identical floors, carved stone bands between floors, a slate mansard roof with dormers at the top"
+    },
+    {
+      "key": "london_shop_pub",
+      "seed": 111,
+      "subject": "the ground floor of a London building: a traditional British pub front painted dark green with gold lettering band, etched glass windows, hanging flower baskets, brick pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "london_shop_cafe",
+      "seed": 112,
+      "subject": "the ground floor of a London building: a small London cafe shopfront painted navy blue, large windows with tables inside, a striped awning, brick pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "london_shop_corner",
+      "seed": 113,
+      "subject": "the ground floor of a London building: a London corner shop newsagent front with a red fascia, a glass door, shelves of goods visible, brick pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "london_shop_books",
+      "seed": 114,
+      "subject": "the ground floor of a London building: an old London bookshop front painted burgundy with small paned display windows full of books, brick pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "london_shop_chippy",
+      "seed": 115,
+      "subject": "the ground floor of a London building: a London fish and chip shop front with a white and blue tiled fascia, large windows, a counter inside, brick pilasters at both sides, only the ground floor"
+    },
+    {
+      "key": "nyc_a",
+      "seed": 201,
+      "subject": "a New York brownstone townhouse facade in brown sandstone, exactly three tall double-hung windows per floor evenly spaced with carved stone lintels, four identical floors, a bracketed wooden cornice at the top, a stone ground floor"
+    },
+    {
+      "key": "nyc_b",
+      "seed": 202,
+      "subject": "a New York tenement apartment building facade in red brick, exactly four windows per floor evenly spaced with stone lintels, five identical floors, a black iron fire escape zigzagging down the middle, a pressed metal cornice at the top"
+    },
+    {
+      "key": "nyc_c",
+      "seed": 203,
+      "subject": "a pre-war Manhattan apartment building facade in pale limestone and beige brick, exactly three windows per floor evenly spaced, eight identical floors, small window air conditioners in some windows, an ornate stone cornice at the top"
+    },
+    {
+      "key": "nyc_d",
+      "seed": 204,
+      "subject": "a SoHo New York cast iron loft building facade painted cream, exactly four tall windows per floor between slender columns, five identical floors, a heavy cast iron cornice at the top"
+    },
+    {
+      "key": "nyc_shop_bodega",
+      "seed": 211,
+      "subject": "the ground floor of a New York building: a New York bodega deli storefront with a bright yellow awning, glass door, drinks fridges and snacks visible, brick piers at both sides, only the ground floor"
+    },
+    {
+      "key": "nyc_shop_diner",
+      "seed": 212,
+      "subject": "the ground floor of a New York building: a classic New York diner storefront with chrome trim, big windows, red booths visible inside, brick piers at both sides, only the ground floor"
+    },
+    {
+      "key": "nyc_shop_pizza",
+      "seed": 213,
+      "subject": "the ground floor of a New York building: a New York pizza place storefront with a red awning, a counter with pizzas visible through the window, brick piers at both sides, only the ground floor"
+    },
+    {
+      "key": "nyc_shop_boutique",
+      "seed": 214,
+      "subject": "the ground floor of a New York building: a SoHo fashion boutique storefront with black frames and tall clean glass windows, minimal interior, cast iron columns at both sides, only the ground floor"
+    },
+    {
+      "key": "nyc_shop_laundry",
+      "seed": 215,
+      "subject": "the ground floor of a New York building: a New York laundromat storefront with a green awning, rows of washing machines visible through the windows, brick piers at both sides, only the ground floor"
+    }
+  ],
+  "out": 512,
+  "bands": [
+    {
+      "key": "paris_a_mid",
+      "from": "paris_a",
+      "rect": [
+        0.2747,
+        0.4297,
+        0.5938,
+        0.5885
+      ],
+      "tile": "xy",
+      "floor_m": 3.3
+    },
+    {
+      "key": "paris_a_top",
+      "from": "paris_a",
+      "rect": [
+        0.2747,
+        0.085,
+        0.5938,
+        0.302
+      ]
+    },
+    {
+      "key": "paris_a_ground",
+      "from": "paris_a",
+      "rect": [
+        0.1159,
+        0.755,
+        0.7526,
+        0.99
+      ]
+    },
+    {
+      "key": "paris_b_mid",
+      "from": "paris_b",
+      "rect": [
+        0.265,
+        0.53,
+        0.5905,
+        0.672
+      ],
+      "tile": "xy",
+      "floor_m": 3.2
+    },
+    {
+      "key": "paris_b_top",
+      "from": "paris_b",
+      "rect": [
+        0.265,
+        0.08,
+        0.5905,
+        0.395
+      ]
+    },
+    {
+      "key": "paris_b_ground",
+      "from": "paris_b",
+      "rect": [
+        0.102,
+        0.835,
+        0.753,
+        0.985
+      ]
+    },
+    {
+      "key": "paris_c_mid",
+      "from": "paris_c",
+      "rect": [
+        0.25,
+        0.572,
+        0.5885,
+        0.766
+      ],
+      "tile": "xy",
+      "floor_m": 3.3
+    },
+    {
+      "key": "paris_c_top",
+      "from": "paris_c",
+      "rect": [
+        0.25,
+        0.075,
+        0.5885,
+        0.238
+      ]
+    },
+    {
+      "key": "paris_c_ground",
+      "from": "paris_c",
+      "rect": [
+        0.0807,
+        0.775,
+        0.7578,
+        1.0
+      ]
+    },
+    {
+      "key": "paris_d_mid",
+      "from": "paris_d",
+      "rect": [
+        0.285,
+        0.483,
+        0.5885,
+        0.645
+      ],
+      "tile": "xy",
+      "floor_m": 3.3
+    },
+    {
+      "key": "paris_d_top",
+      "from": "paris_d",
+      "rect": [
+        0.285,
+        0.1,
+        0.5885,
+        0.335
+      ]
+    },
+    {
+      "key": "paris_d_ground",
+      "from": "paris_d",
+      "rect": [
+        0.133,
+        0.835,
+        0.74,
+        0.985
+      ]
+    },
+    {
+      "key": "london_a_mid",
+      "from": "london_a",
+      "rect": [
+        0.3874,
+        0.135,
+        0.9186,
+        0.336
+      ],
+      "tile": "xy",
+      "floor_m": 3.0
+    },
+    {
+      "key": "london_a_top",
+      "from": "london_a",
+      "rect": [
+        0.3874,
+        0.02,
+        0.9186,
+        0.135
+      ]
+    },
+    {
+      "key": "london_a_ground",
+      "from": "london_a",
+      "rect": [
+        0.121,
+        0.675,
+        0.918,
+        0.975
+      ]
+    },
+    {
+      "key": "london_b_mid",
+      "from": "london_b",
+      "rect": [
+        0.0846,
+        0.355,
+        0.4225,
+        0.525
+      ],
+      "tile": "xy",
+      "floor_m": 3.1
+    },
+    {
+      "key": "london_b_top",
+      "from": "london_b",
+      "rect": [
+        0.0846,
+        0.085,
+        0.4225,
+        0.205
+      ]
+    },
+    {
+      "key": "london_b_ground",
+      "from": "london_b",
+      "rect": [
+        0.0846,
+        0.765,
+        0.6048,
+        0.99
+      ]
+    },
+    {
+      "key": "london_c_mid",
+      "from": "london_c",
+      "rect": [
+        0.078,
+        0.175,
+        0.65,
+        0.4
+      ],
+      "tile": "xy",
+      "floor_m": 3.3
+    },
+    {
+      "key": "london_c_top",
+      "from": "london_c",
+      "rect": [
+        0.078,
+        0.035,
+        0.65,
+        0.175
+      ]
+    },
+    {
+      "key": "london_c_ground",
+      "from": "london_c",
+      "rect": [
+        0.078,
+        0.69,
+        0.65,
+        0.965
+      ]
+    },
+    {
+      "key": "london_d_mid",
+      "from": "london_d",
+      "rect": [
+        0.2637,
+        0.3,
+        0.5944,
+        0.48
+      ],
+      "tile": "xy",
+      "floor_m": 3.2
+    },
+    {
+      "key": "london_d_top",
+      "from": "london_d",
+      "rect": [
+        0.2637,
+        0.1,
+        0.5944,
+        0.3
+      ]
+    },
+    {
+      "key": "london_d_ground",
+      "from": "london_d",
+      "rect": [
+        0.0983,
+        0.79,
+        0.7598,
+        0.99
+      ]
+    },
+    {
+      "key": "nyc_a_mid",
+      "from": "nyc_a",
+      "rect": [
+        0.1276,
+        0.16,
+        0.638,
+        0.39
+      ],
+      "tile": "xy",
+      "floor_m": 3.3
+    },
+    {
+      "key": "nyc_a_top",
+      "from": "nyc_a",
+      "rect": [
+        0.1276,
+        0.015,
+        0.638,
+        0.16
+      ]
+    },
+    {
+      "key": "nyc_a_ground",
+      "from": "nyc_a",
+      "rect": [
+        0.1276,
+        0.69,
+        0.638,
+        0.99
+      ]
+    },
+    {
+      "key": "nyc_b_mid",
+      "from": "nyc_b",
+      "rect": [
+        0.03,
+        0.352,
+        0.794,
+        0.573
+      ],
+      "tile": "xy",
+      "floor_m": 3.1
+    },
+    {
+      "key": "nyc_b_top",
+      "from": "nyc_b",
+      "rect": [
+        0.03,
+        0.005,
+        0.794,
+        0.14
+      ]
+    },
+    {
+      "key": "nyc_b_ground",
+      "from": "nyc_b",
+      "rect": [
+        0.03,
+        0.8,
+        0.794,
+        0.995
+      ]
+    },
+    {
+      "key": "nyc_c_mid",
+      "from": "nyc_c",
+      "rect": [
+        0.1797,
+        0.305,
+        0.4212,
+        0.488
+      ],
+      "tile": "xy",
+      "floor_m": 3.0
+    },
+    {
+      "key": "nyc_c_top",
+      "from": "nyc_c",
+      "rect": [
+        0.1797,
+        0.01,
+        0.4212,
+        0.14
+      ]
+    },
+    {
+      "key": "nyc_c_ground",
+      "from": "nyc_c",
+      "rect": [
+        0.1797,
+        0.835,
+        0.4212,
+        0.99
+      ]
+    },
+    {
+      "key": "nyc_d_mid",
+      "from": "nyc_d",
+      "rect": [
+        0.2474,
+        0.37,
+        0.599,
+        0.676
+      ],
+      "tile": "xy",
+      "floor_m": 4.0
+    },
+    {
+      "key": "nyc_d_top",
+      "from": "nyc_d",
+      "rect": [
+        0.2474,
+        0.025,
+        0.599,
+        0.17
+      ]
+    },
+    {
+      "key": "nyc_d_ground",
+      "from": "nyc_d",
+      "rect": [
+        0.2474,
+        0.7,
+        0.7747,
+        0.99
+      ]
+    },
+    {
+      "key": "paris_shop_cafe",
+      "from": "paris_shop_cafe",
+      "rect": [
+        0.07,
+        0.585,
+        0.955,
+        0.975
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "paris_shop_bakery",
+      "from": "paris_shop_bakery",
+      "rect": [
+        0.04,
+        0.065,
+        0.96,
+        0.97
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "paris_shop_boutique",
+      "from": "paris_shop_boutique",
+      "rect": [
+        0.04,
+        0.08,
+        0.965,
+        0.975
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "paris_shop_pharmacy",
+      "from": "paris_shop_pharmacy",
+      "rect": [
+        0.04,
+        0.42,
+        0.955,
+        0.975
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "paris_shop_bistro",
+      "from": "paris_shop_bistro",
+      "rect": [
+        0.045,
+        0.48,
+        0.96,
+        0.96
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "london_shop_pub",
+      "from": "london_shop_pub",
+      "rect": [
+        0.05,
+        0.5,
+        0.965,
+        0.94
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "london_shop_cafe",
+      "from": "london_shop_cafe",
+      "rect": [
+        0.1,
+        0.43,
+        0.925,
+        0.955
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "london_shop_corner",
+      "from": "london_shop_corner",
+      "rect": [
+        0.06,
+        0.33,
+        0.955,
+        0.91
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "london_shop_books",
+      "from": "london_shop_books",
+      "rect": [
+        0.095,
+        0.44,
+        0.92,
+        0.94
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "london_shop_chippy",
+      "from": "london_shop_chippy",
+      "rect": [
+        0.055,
+        0.48,
+        0.95,
+        0.96
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "nyc_shop_bodega",
+      "from": "nyc_shop_bodega",
+      "rect": [
+        0.07,
+        0.385,
+        0.94,
+        0.94
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "nyc_shop_diner",
+      "from": "nyc_shop_diner",
+      "rect": [
+        0.1,
+        0.475,
+        0.925,
+        0.94
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "nyc_shop_pizza",
+      "from": "nyc_shop_pizza",
+      "rect": [
+        0.075,
+        0.4,
+        0.95,
+        0.945
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "nyc_shop_boutique",
+      "from": "nyc_shop_boutique",
+      "rect": [
+        0.045,
+        0.455,
+        0.96,
+        0.95
+      ],
+      "height_m": 4.2
+    },
+    {
+      "key": "nyc_shop_laundry",
+      "from": "nyc_shop_laundry",
+      "rect": [
+        0.04,
+        0.63,
+        0.97,
+        0.965
+      ],
+      "height_m": 4.2
+    }
+  ],
+  "kits": [
+    {
+      "region": "FR",
+      "ground": "paris_a_ground",
+      "mid": "paris_a_mid",
+      "top": "paris_a_top"
+    },
+    {
+      "region": "FR",
+      "ground": "paris_b_ground",
+      "mid": "paris_b_mid",
+      "top": "paris_b_top"
+    },
+    {
+      "region": "FR",
+      "ground": "paris_c_ground",
+      "mid": "paris_c_mid",
+      "top": "paris_c_top"
+    },
+    {
+      "region": "FR",
+      "ground": "paris_d_ground",
+      "mid": "paris_d_mid",
+      "top": "paris_d_top"
+    },
+    {
+      "region": "GB",
+      "ground": "london_a_ground",
+      "mid": "london_a_mid",
+      "top": "london_a_top"
+    },
+    {
+      "region": "GB",
+      "ground": "london_b_ground",
+      "mid": "london_b_mid",
+      "top": "london_b_top"
+    },
+    {
+      "region": "GB",
+      "ground": "london_c_ground",
+      "mid": "london_c_mid",
+      "top": "london_c_top"
+    },
+    {
+      "region": "GB",
+      "ground": "london_d_ground",
+      "mid": "london_d_mid",
+      "top": "london_d_top"
+    },
+    {
+      "region": "US",
+      "ground": "nyc_a_ground",
+      "mid": "nyc_a_mid",
+      "top": "nyc_a_top"
+    },
+    {
+      "region": "US",
+      "ground": "nyc_b_ground",
+      "mid": "nyc_b_mid",
+      "top": "nyc_b_top"
+    },
+    {
+      "region": "US",
+      "ground": "nyc_c_ground",
+      "mid": "nyc_c_mid",
+      "top": "nyc_c_top"
+    },
+    {
+      "region": "US",
+      "ground": "nyc_d_ground",
+      "mid": "nyc_d_mid",
+      "top": "nyc_d_top"
+    }
+  ],
+  "shops": [
+    {
+      "region": "FR",
+      "key": "paris_shop_cafe"
+    },
+    {
+      "region": "FR",
+      "key": "paris_shop_bakery"
+    },
+    {
+      "region": "FR",
+      "key": "paris_shop_boutique"
+    },
+    {
+      "region": "FR",
+      "key": "paris_shop_pharmacy"
+    },
+    {
+      "region": "FR",
+      "key": "paris_shop_bistro"
+    },
+    {
+      "region": "GB",
+      "key": "london_shop_pub"
+    },
+    {
+      "region": "GB",
+      "key": "london_shop_cafe"
+    },
+    {
+      "region": "GB",
+      "key": "london_shop_corner"
+    },
+    {
+      "region": "GB",
+      "key": "london_shop_books"
+    },
+    {
+      "region": "GB",
+      "key": "london_shop_chippy"
+    },
+    {
+      "region": "US",
+      "key": "nyc_shop_bodega"
+    },
+    {
+      "region": "US",
+      "key": "nyc_shop_diner"
+    },
+    {
+      "region": "US",
+      "key": "nyc_shop_pizza"
+    },
+    {
+      "region": "US",
+      "key": "nyc_shop_boutique"
+    },
+    {
+      "region": "US",
+      "key": "nyc_shop_laundry"
+    }
+  ]
+}

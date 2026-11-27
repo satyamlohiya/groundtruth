@@ -13,6 +13,7 @@
     "deps": "ncu --workspaces --root -i",
     "deps:safe": "ncu --workspaces --root -u --target minor && pnpm install",
     "textures": "node tools/textures/make.ts",
+    "facades": "node tools/facades/make.ts",
     "models": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/models/convert.py -- assets/incoming apps/web/public/models"
   },
   "devDependencies": {

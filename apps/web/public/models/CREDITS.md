@@ -52,3 +52,11 @@ Files in trees/. Unit height, detail maps removed, used for trees near the playe
 
 Remy and five Mixamo characters (ch07, ch21, ch22, ch31, ch42), from https://www.mixamo.com
 under the Adobe Mixamo terms (royalty-free use in games).
+
+## Landmarks
+
+Files in ../landmarks/ (listed in landmarks.json, which the in-game Credits dialog reads).
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| arc-du-carrousel.glb | Arc de Triomphe du Carrousel, built by `tools/models/landmarks/arc_du_carrousel.py` from its real measurements | Groundtruth | Original |

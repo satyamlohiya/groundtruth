@@ -1,0 +1,396 @@
+{
+ "size": 512,
+ "layers": [
+  {
+   "key": "paris_a_mid",
+   "w": 6.115,
+   "h": 3.058
+  },
+  {
+   "key": "paris_a_top",
+   "w": 6.115,
+   "h": 4.519
+  },
+  {
+   "key": "paris_a_ground",
+   "w": 12.176,
+   "h": 4.871
+  },
+  {
+   "key": "paris_b_mid",
+   "w": 6.749,
+   "h": 2.964
+  },
+  {
+   "key": "paris_b_top",
+   "w": 6.749,
+   "h": 7.101
+  },
+  {
+   "key": "paris_b_ground",
+   "w": 13.498,
+   "h": 3.374
+  },
+  {
+   "key": "paris_c_mid",
+   "w": 5.316,
+   "h": 3.057
+  },
+  {
+   "key": "paris_c_top",
+   "w": 5.316,
+   "h": 2.769
+  },
+  {
+   "key": "paris_c_ground",
+   "w": 10.609,
+   "h": 3.832
+  },
+  {
+   "key": "paris_d_mid",
+   "w": 5.703,
+   "h": 3.05
+  },
+  {
+   "key": "paris_d_top",
+   "w": 5.703,
+   "h": 4.774
+  },
+  {
+   "key": "paris_d_ground",
+   "w": 11.379,
+   "h": 3.05
+  },
+  {
+   "key": "london_a_mid",
+   "w": 7.288,
+   "h": 2.76
+  },
+  {
+   "key": "london_a_top",
+   "w": 7.288,
+   "h": 1.73
+  },
+  {
+   "key": "london_a_ground",
+   "w": 10.961,
+   "h": 4.489
+  },
+  {
+   "key": "london_b_mid",
+   "w": 5.675,
+   "h": 2.849
+  },
+  {
+   "key": "london_b_top",
+   "w": 5.675,
+   "h": 2.184
+  },
+  {
+   "key": "london_b_ground",
+   "w": 8.738,
+   "h": 4.084
+  },
+  {
+   "key": "london_c_mid",
+   "w": 7.715,
+   "h": 3.056
+  },
+  {
+   "key": "london_c_top",
+   "w": 7.715,
+   "h": 2.043
+  },
+  {
+   "key": "london_c_ground",
+   "w": 7.715,
+   "h": 4.03
+  },
+  {
+   "key": "london_d_mid",
+   "w": 5.394,
+   "h": 2.963
+  },
+  {
+   "key": "london_d_top",
+   "w": 5.394,
+   "h": 3.542
+  },
+  {
+   "key": "london_d_ground",
+   "w": 10.856,
+   "h": 3.542
+  },
+  {
+   "key": "nyc_a_mid",
+   "w": 6.744,
+   "h": 3.045
+  },
+  {
+   "key": "nyc_a_top",
+   "w": 6.744,
+   "h": 2.074
+  },
+  {
+   "key": "nyc_a_ground",
+   "w": 6.744,
+   "h": 4.297
+  },
+  {
+   "key": "nyc_b_mid",
+   "w": 9.881,
+   "h": 2.868
+  },
+  {
+   "key": "nyc_b_top",
+   "w": 9.881,
+   "h": 1.9
+  },
+  {
+   "key": "nyc_b_ground",
+   "w": 9.881,
+   "h": 2.74
+  },
+  {
+   "key": "nyc_c_mid",
+   "w": 3.65,
+   "h": 2.775
+  },
+  {
+   "key": "nyc_c_top",
+   "w": 3.65,
+   "h": 2.135
+  },
+  {
+   "key": "nyc_c_ground",
+   "w": 3.65,
+   "h": 2.54
+  },
+  {
+   "key": "nyc_d_mid",
+   "w": 4.238,
+   "h": 3.693
+  },
+  {
+   "key": "nyc_d_top",
+   "w": 4.238,
+   "h": 1.906
+  },
+  {
+   "key": "nyc_d_ground",
+   "w": 6.349,
+   "h": 3.779
+  },
+  {
+   "key": "paris_shop_cafe",
+   "w": 8.75,
+   "h": 4.2
+  },
+  {
+   "key": "paris_shop_bakery",
+   "w": 3.928,
+   "h": 4.2
+  },
+  {
+   "key": "paris_shop_boutique",
+   "w": 3.992,
+   "h": 4.2
+  },
+  {
+   "key": "paris_shop_pharmacy",
+   "w": 6.369,
+   "h": 4.2
+  },
+  {
+   "key": "paris_shop_bistro",
+   "w": 7.373,
+   "h": 4.2
+  },
+  {
+   "key": "london_shop_pub",
+   "w": 8.04,
+   "h": 4.2
+  },
+  {
+   "key": "london_shop_cafe",
+   "w": 6.076,
+   "h": 4.2
+  },
+  {
+   "key": "london_shop_corner",
+   "w": 5.961,
+   "h": 4.2
+  },
+  {
+   "key": "london_shop_books",
+   "w": 6.388,
+   "h": 4.2
+  },
+  {
+   "key": "london_shop_chippy",
+   "w": 7.224,
+   "h": 4.2
+  },
+  {
+   "key": "nyc_shop_bodega",
+   "w": 6.063,
+   "h": 4.2
+  },
+  {
+   "key": "nyc_shop_diner",
+   "w": 6.859,
+   "h": 4.2
+  },
+  {
+   "key": "nyc_shop_pizza",
+   "w": 6.205,
+   "h": 4.2
+  },
+  {
+   "key": "nyc_shop_boutique",
+   "w": 7.121,
+   "h": 4.2
+  },
+  {
+   "key": "nyc_shop_laundry",
+   "w": 10.737,
+   "h": 4.2
+  }
+ ],
+ "kits": [
+  {
+   "region": "FR",
+   "ground": "paris_a_ground",
+   "mid": "paris_a_mid",
+   "top": "paris_a_top"
+  },
+  {
+   "region": "FR",
+   "ground": "paris_b_ground",
+   "mid": "paris_b_mid",
+   "top": "paris_b_top"
+  },
+  {
+   "region": "FR",
+   "ground": "paris_c_ground",
+   "mid": "paris_c_mid",
+   "top": "paris_c_top"
+  },
+  {
+   "region": "FR",
+   "ground": "paris_d_ground",
+   "mid": "paris_d_mid",
+   "top": "paris_d_top"
+  },
+  {
+   "region": "GB",
+   "ground": "london_a_ground",
+   "mid": "london_a_mid",
+   "top": "london_a_top"
+  },
+  {
+   "region": "GB",
+   "ground": "london_b_ground",
+   "mid": "london_b_mid",
+   "top": "london_b_top"
+  },
+  {
+   "region": "GB",
+   "ground": "london_c_ground",
+   "mid": "london_c_mid",
+   "top": "london_c_top"
+  },
+  {
+   "region": "GB",
+   "ground": "london_d_ground",
+   "mid": "london_d_mid",
+   "top": "london_d_top"
+  },
+  {
+   "region": "US",
+   "ground": "nyc_a_ground",
+   "mid": "nyc_a_mid",
+   "top": "nyc_a_top"
+  },
+  {
+   "region": "US",
+   "ground": "nyc_b_ground",
+   "mid": "nyc_b_mid",
+   "top": "nyc_b_top"
+  },
+  {
+   "region": "US",
+   "ground": "nyc_c_ground",
+   "mid": "nyc_c_mid",
+   "top": "nyc_c_top"
+  },
+  {
+   "region": "US",
+   "ground": "nyc_d_ground",
+   "mid": "nyc_d_mid",
+   "top": "nyc_d_top"
+  }
+ ],
+ "shops": [
+  {
+   "region": "FR",
+   "key": "paris_shop_cafe"
+  },
+  {
+   "region": "FR",
+   "key": "paris_shop_bakery"
+  },
+  {
+   "region": "FR",
+   "key": "paris_shop_boutique"
+  },
+  {
+   "region": "FR",
+   "key": "paris_shop_pharmacy"
+  },
+  {
+   "region": "FR",
+   "key": "paris_shop_bistro"
+  },
+  {
+   "region": "GB",
+   "key": "london_shop_pub"
+  },
+  {
+   "region": "GB",
+   "key": "london_shop_cafe"
+  },
+  {
+   "region": "GB",
+   "key": "london_shop_corner"
+  },
+  {
+   "region": "GB",
+   "key": "london_shop_books"
+  },
+  {
+   "region": "GB",
+   "key": "london_shop_chippy"
+  },
+  {
+   "region": "US",
+   "key": "nyc_shop_bodega"
+  },
+  {
+   "region": "US",
+   "key": "nyc_shop_diner"
+  },
+  {
+   "region": "US",
+   "key": "nyc_shop_pizza"
+  },
+  {
+   "region": "US",
+   "key": "nyc_shop_boutique"
+  },
+  {
+   "region": "US",
+   "key": "nyc_shop_laundry"
+  }
+ ]
+}

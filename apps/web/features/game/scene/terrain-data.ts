@@ -1,4 +1,5 @@
 import { tileRect, type Projection, type TileId } from '@groundtruth/osm';
+import { prof } from '../prof';
 import type { HeightGrid } from '../terrain';
 
 /**
@@ -26,33 +27,122 @@ async function fetchPng(url: string, signal?: AbortSignal): Promise<Blob> {
   return blob;
 }
 
-/** Raw elevation (metres above sea level) for a tile, as a GRID×GRID grid over its local rect. */
+/** Decoded heights (m) of one elevation tile, or null if it can't be loaded (e.g. off the map). */
+async function tileHeights(x: number, y: number, signal?: AbortSignal): Promise<{ w: number; h: number; data: Float32Array } | null> {
+  const n = 2 ** 14;
+  if (y < 0 || y >= n) return null;
+  const url = URL_TEMPLATE.replace('{x}', String(((x % n) + n) % n)).replace('{y}', String(y));
+  try {
+    const blob = await fetchPng(url, signal);
+    // No colour management: the RGB values are data, not colours.
+    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(bmp, 0, 0);
+    const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+    const data = new Float32Array(bmp.width * bmp.height);
+    for (let i = 0; i < data.length; i++) data[i] = px[i * 4]! * 256 + px[i * 4 + 1]! + px[i * 4 + 2]! / 256 - 32768;
+    return { w: bmp.width, h: bmp.height, data };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return null;
+  }
+}
+
+/** Separable Gaussian blur of a w×h grid (edges clamped). */
+function blur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+  const r = Math.ceil(sigma * 3);
+  const k = new Float32Array(2 * r + 1);
+  let sum = 0;
+  for (let i = -r; i <= r; i++) sum += k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
+  for (let i = 0; i < k.length; i++) k[i]! /= sum;
+  const tmp = new Float32Array(src.length);
+  const out = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let i = -r; i <= r; i++) v += src[y * w + Math.min(w - 1, Math.max(0, x + i))]! * k[i + r]!;
+      tmp[y * w + x] = v;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let i = -r; i <= r; i++) v += tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x]! * k[i + r]!;
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+/** Pixels of the neighbouring tiles used around a tile, so smoothing is identical on both sides of a seam. */
+const PAD = 40;
+/** Fine smoothing (px, ~6-10 m each): removes single buildings / trees the radar saw as ground. */
+const FINE_SIGMA = 3;
+/** Wide smoothing (px): the "shape of the land" that small bumps are measured against. */
+const BASE_SIGMA = 13;
+/** Bumps smaller than this (m) relative to the land's shape are flattened away; real hills stay. */
+const FLATTEN = 2.5;
+
+/**
+ * Ground elevation (metres above sea level) for a tile, as a GRID×GRID grid over its local rect.
+ *
+ * The free elevation data is a surface model (radar): in cities and forests it includes rooftops and
+ * tree canopy, which makes flat land bumpy. So it is smoothed, and bumps under FLATTEN metres are
+ * removed, using the 8 neighbouring tiles as padding so adjacent tiles get exactly the same heights
+ * along their shared edge.
+ */
 export async function loadElevation(tile: TileId, proj: Projection, signal?: AbortSignal): Promise<HeightGrid> {
-  const url = URL_TEMPLATE.replace('{x}', String(tile.x)).replace('{y}', String(tile.y));
-  const blob = await fetchPng(url, signal);
-  // No colour management: the RGB values are data, not colours.
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(bmp, 0, 0);
-  const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
-  const W = bmp.width;
-  const H = bmp.height;
-  const raw = (x: number, y: number) => {
-    const i = (Math.min(H - 1, y) * W + Math.min(W - 1, x)) * 4;
-    return px[i]! * 256 + px[i + 1]! + px[i + 2]! / 256 - 32768;
-  };
+  const centre = await tileHeights(tile.x, tile.y, signal);
+  if (!centre) throw new Error('terrain tile unavailable');
+  const { w: W, h: H } = centre;
+  const around = await Promise.all(
+    [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (dx || dy ? tileHeights(tile.x + dx, tile.y + dy, signal) : Promise.resolve(centre)))),
+  );
+  // Padded raw grid: the tile plus PAD pixels of each neighbour (missing neighbours: edge repeated).
+  const PW = W + 2 * PAD;
+  const PH = H + 2 * PAD;
+  const raw = new Float32Array(PW * PH);
+  for (let py = 0; py < PH; py++) {
+    for (let px = 0; px < PW; px++) {
+      let gx = px - PAD;
+      let gy = py - PAD;
+      const tx = gx < 0 ? -1 : gx >= W ? 1 : 0;
+      const ty = gy < 0 ? -1 : gy >= H ? 1 : 0;
+      let t = around[(ty + 1) * 3 + (tx + 1)];
+      if (t && t.w === W && t.h === H) {
+        gx -= tx * W;
+        gy -= ty * H;
+      } else {
+        t = centre;
+        gx = Math.min(W - 1, Math.max(0, gx));
+        gy = Math.min(H - 1, Math.max(0, gy));
+      }
+      raw[py * PW + px] = t.data[gy * W + gx]!;
+    }
+  }
+  const fine = prof('terrainBlur', () => blur(raw, PW, PH, FINE_SIGMA));
+  const base = prof('terrainBlur', () => blur(fine, PW, PH, BASE_SIGMA));
+  const ground = new Float32Array(fine.length);
+  for (let i = 0; i < ground.length; i++) {
+    const d = fine[i]! - base[i]!;
+    ground[i] = base[i]! + Math.sign(d) * Math.max(0, Math.abs(d) - FLATTEN);
+  }
+
+  // Sample on the tile's true edges (pixel centres sit at i + 0.5), reading into the padding:
+  // the shared edge of two neighbouring tiles then gets identical heights from both.
+  const at = (x: number, y: number) => ground[(y + PAD) * PW + (x + PAD)]!;
   const heights = new Float32Array(GRID * GRID);
   for (let r = 0; r < GRID; r++) {
-    const fy = (r / (GRID - 1)) * (H - 1);
+    const fy = (r / (GRID - 1)) * H - 0.5;
     const y0 = Math.floor(fy);
     const ty = fy - y0;
     for (let c = 0; c < GRID; c++) {
-      const fx = (c / (GRID - 1)) * (W - 1);
+      const fx = (c / (GRID - 1)) * W - 0.5;
       const x0 = Math.floor(fx);
       const tx = fx - x0;
-      const a = raw(x0, y0) * (1 - tx) + raw(x0 + 1, y0) * tx;
-      const b = raw(x0, y0 + 1) * (1 - tx) + raw(x0 + 1, y0 + 1) * tx;
+      const a = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
+      const b = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
       heights[r * GRID + c] = a * (1 - ty) + b * ty;
     }
   }

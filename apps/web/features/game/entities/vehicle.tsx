@@ -10,14 +10,26 @@ import {
   type ContactForcePayload,
   type RapierRigidBody,
 } from '@react-three/rapier';
-import type { DynamicRayCastVehicleController, World as RapierWorld } from '@dimforge/rapier3d-compat';
+import type {
+  DynamicRayCastVehicleController,
+  World as RapierWorld,
+} from '@dimforge/rapier3d-compat';
 import { Euler, Quaternion, type Group, type InstancedMesh, Matrix4, Vector3, Color } from 'three';
 import { axis, keys, onKeyPress } from '../input';
 import { runtime } from '../runtime';
 import { useGame, type VehicleSpawn } from '../store';
-import { addWanted, damageCar, damagePlayer, hooks, markWrecked, trafficCrash, useStatus } from '../wanted';
+import {
+  addWanted,
+  damageCar,
+  damagePlayer,
+  hooks,
+  markWrecked,
+  trafficCrash,
+  useStatus,
+} from '../wanted';
 import { CAR, CarBody, Wheel, useRealCars } from './models';
 import { groundY } from '../terrain';
+import { inWater } from '../water';
 
 export const MASS = 1200;
 export const ENGINE = 4200; // N per driven (rear) wheel
@@ -39,10 +51,19 @@ const tmpQ = new Quaternion();
 const tmpE = new Euler();
 
 /** Ray-cast vehicle controller with the game's suspension/tyre setup (player cars and police). */
-export function createCarController(world: RapierWorld, body: RapierRigidBody): DynamicRayCastVehicleController {
+export function createCarController(
+  world: RapierWorld,
+  body: RapierRigidBody,
+): DynamicRayCastVehicleController {
   const c = world.createVehicleController(body);
   for (const w of WHEELS) {
-    c.addWheel({ x: w.x, y: CAR.wheelY, z: w.z }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, CAR.suspensionRest, CAR.wheelRadius);
+    c.addWheel(
+      { x: w.x, y: CAR.wheelY, z: w.z },
+      { x: 0, y: -1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+      CAR.suspensionRest,
+      CAR.wheelRadius,
+    );
   }
   for (let i = 0; i < WHEELS.length; i++) {
     c.setWheelSuspensionStiffness(i, 26);
@@ -66,7 +87,15 @@ export function driveCar(
   // In water (the physics ground is carved under rivers/lakes/sea): the engine floods and water
   // drag stops the car. groundY gives the water surface there (the visual level).
   const t = b.translation();
-  const submerged = t.y < groundY(t.x, t.z) - 0.35;
+  const g = groundY(t.x, t.z);
+  // Stuck under the ground on land (the ground collider only blocks from above, and a chunk can be
+  // rebuilt under a car): lift it back onto the road.
+  if (t.y < g - 0.6 && !inWater(useGame.getState().world, t.x, t.z)) {
+    const v = b.linvel();
+    b.setTranslation({ x: t.x, y: g + 1.1, z: t.z }, true);
+    b.setLinvel({ x: v.x, y: 0, z: v.z }, true);
+  }
+  const submerged = t.y < g - 0.35;
   if (submerged) input = { ...input, engine: 0 };
   for (let i = 0; i < 4; i++) {
     const front = WHEELS[i]!.front;
@@ -148,7 +177,8 @@ export function Vehicle({ spawn }: { spawn: VehicleSpawn }) {
     if (!b) return;
     const c = createCarController(world, b);
     ctrl.current = c;
-    if (process.env.NODE_ENV !== 'production') (window as unknown as { __game: { world?: unknown } }).__game.world = world;
+    if (process.env.NODE_ENV !== 'production')
+      (window as unknown as { __game: { world?: unknown } }).__game.world = world;
     runtime.vehicles.set(spawn.id, { body: b, controller: c, object: root.current! });
     return () => {
       runtime.vehicles.delete(spawn.id);
@@ -162,8 +192,14 @@ export function Vehicle({ spawn }: { spawn: VehicleSpawn }) {
     if (health > 0 || wrecked) return;
     markWrecked(spawn.id);
     const b = body.current;
-    b?.applyImpulse({ x: (Math.random() - 0.5) * 3000, y: 9000, z: (Math.random() - 0.5) * 3000 }, true);
-    b?.applyTorqueImpulse({ x: (Math.random() - 0.5) * 2500, y: 0, z: (Math.random() - 0.5) * 2500 }, true);
+    b?.applyImpulse(
+      { x: (Math.random() - 0.5) * 3000, y: 9000, z: (Math.random() - 0.5) * 3000 },
+      true,
+    );
+    b?.applyTorqueImpulse(
+      { x: (Math.random() - 0.5) * 2500, y: 0, z: (Math.random() - 0.5) * 2500 },
+      true,
+    );
     const s = useGame.getState();
     if (s.mode === 'car' && s.vehicleId === spawn.id) {
       hooks.exitCar?.();
@@ -250,7 +286,12 @@ export function Vehicle({ spawn }: { spawn: VehicleSpawn }) {
       <group ref={root}>
         <CarBody color={wrecked ? '#1c1a19' : spawn.color} model={spawn.model} />
         {WHEELS.map((w, i) => (
-          <Wheel key={i} side={w.z > 0 ? 1 : -1} ref={(g) => void (wheelRefs.current[i] = g)} visible={!realCars} />
+          <Wheel
+            key={i}
+            side={w.z > 0 ? 1 : -1}
+            ref={(g) => void (wheelRefs.current[i] = g)}
+            visible={!realCars}
+          />
         ))}
         <DamageFx health={health} wrecked={wrecked} />
       </group>
@@ -269,7 +310,15 @@ const smokeCol = new Color();
 export function DamageFx({ health, wrecked }: { health: number; wrecked: boolean }) {
   const smoke = useRef<InstancedMesh>(null);
   const fire = useRef<InstancedMesh>(null);
-  const seeds = useMemo(() => Array.from({ length: PUFFS }, (_, i) => ({ phase: i / PUFFS, dx: Math.random() - 0.5, dz: Math.random() - 0.5 })), []);
+  const seeds = useMemo(
+    () =>
+      Array.from({ length: PUFFS }, (_, i) => ({
+        phase: i / PUFFS,
+        dx: Math.random() - 0.5,
+        dz: Math.random() - 0.5,
+      })),
+    [],
+  );
   const smoking = health < 50 || wrecked;
   const burning = (health < 20 && !wrecked) || wrecked;
   const flash = useRef(0);
@@ -314,15 +363,33 @@ export function DamageFx({ health, wrecked }: { health: number; wrecked: boolean
     <>
       <instancedMesh ref={smoke} args={[undefined, undefined, PUFFS]} frustumCulled={false}>
         <icosahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#ffffff" transparent opacity={0.55} depthWrite={false} roughness={1} />
+        <meshStandardMaterial
+          color="#ffffff"
+          transparent
+          opacity={0.55}
+          depthWrite={false}
+          roughness={1}
+        />
       </instancedMesh>
       {burning && (
         <>
           <instancedMesh ref={fire} args={[undefined, undefined, 8]} frustumCulled={false}>
             <octahedronGeometry args={[1, 0]} />
-            <meshBasicMaterial color="#ff7a1a" toneMapped={false} transparent opacity={0.9} depthWrite={false} />
+            <meshBasicMaterial
+              color="#ff7a1a"
+              toneMapped={false}
+              transparent
+              opacity={0.9}
+              depthWrite={false}
+            />
           </instancedMesh>
-          <pointLight ref={light as RefObject<never>} position={[1.4, 1.2, 0]} color="#ff8a33" distance={14} decay={2} />
+          <pointLight
+            ref={light as RefObject<never>}
+            position={[1.4, 1.2, 0]}
+            color="#ff8a33"
+            distance={14}
+            decay={2}
+          />
         </>
       )}
     </>

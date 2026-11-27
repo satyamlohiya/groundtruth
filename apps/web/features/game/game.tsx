@@ -11,10 +11,17 @@ import { Progress } from '@groundtruth/ui/components/progress';
 import { Spinner } from '@groundtruth/ui/components/spinner';
 import { Icon3D } from '@/components/icon-3d';
 import { Button } from '@groundtruth/ui/components/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@groundtruth/ui/components/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@groundtruth/ui/components/card';
 import { chunkFromWorld, type Chunk, type Vec2, type World } from '@groundtruth/osm';
 import { stopFacadeSampler } from './facade-colours';
 import { AudioSync } from './audio-sync';
+import { AdaptiveResolution } from './scene/adaptive-resolution';
 import { FollowCamera } from './camera';
 import { StreetLife } from './life/street-life';
 import { ShaderWarmup } from './shader-warmup';
@@ -28,16 +35,21 @@ import { Pedestrians } from './entities/pedestrians';
 import { Player } from './entities/player';
 import { Traffic } from './entities/traffic';
 import { Vehicle } from './entities/vehicle';
+import { Helicopter } from './entities/helicopter';
 import { Hud } from './hud/hud';
 import { HudSync } from './hud-sync';
-import { useInput } from './input';
+import { useInput, useIsTouch } from './input';
+import { RotatePrompt } from './hud/rotate-prompt';
+import { TouchControls } from './hud/touch-controls';
 import { loadWorld } from './load-world';
 import { runtime } from './runtime';
 import { City } from './scene/city';
 import { Environment } from './scene/environment';
 import { loadSurfaceTextures } from './scene/textures';
+import { loadFacades } from './scene/facades';
 import { PostEffects } from './scene/post';
 import { setupWorld } from './setup';
+import { loadManifest, zonesFor } from './scene/landmarks';
 import { WorldStreamer } from './streaming';
 import { LandmarkStreamer } from './landmarks-stream';
 import { useGame } from './store';
@@ -60,23 +72,39 @@ export function Game() {
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   useInput(canvas);
+  const touch = useIsTouch();
 
   useEffect(() => {
     const ctrl = new AbortController();
     const set = useGame.getState().set;
     // Surface textures load alongside the map; materials switch over when they're ready.
     void loadSurfaceTextures();
-    set({ status: 'loading', world: undefined, chunks: [], detailCells: [], streaming: 0, mission: null, vehicles: [], mode: 'foot', vehicleId: null, paused: false });
+    set({
+      status: 'loading',
+      world: undefined,
+      chunks: [],
+      detailCells: [],
+      streaming: 0,
+      mission: null,
+      vehicles: [],
+      mode: 'foot',
+      vehicleId: null,
+      paused: false,
+    });
     const center = { lat: params.lat, lon: params.lon };
     let streamer: WorldStreamer | undefined;
-    const ready = (w: World, chunks: Chunk[]) => {
+    const ready = async (w: World, chunks: Chunk[]) => {
+      // Landmark models (manifest is tiny and cached): nothing may spawn inside them.
+      const zones = zonesFor(await loadManifest(), w.center);
+      // Photo facade kits for this country, if there are any (falls back to procedural facades).
+      void loadFacades(w.place.countryCode);
       if (ctrl.signal.aborted) return;
-      const { player, facing, vehicles } = setupWorld(w);
+      const { player, facing, vehicles, heliPad } = setupWorld(w, zones);
       runtime.focus.set(player[0], 0, player[1]);
       runtime.startYaw = facing;
       for (const v of vehicles) useGame.getState().addVehicle(v);
       setSpawn(player);
-      set({ world: w, chunks, status: 'ready' });
+      set({ world: w, chunks, heliPad, status: 'ready' });
     };
     const fail = (err: unknown) => {
       if (ctrl.signal.aborted) return;
@@ -84,7 +112,13 @@ export function Game() {
     };
     if (params.source === 'osm') {
       // Overpass: one fixed area (too slow to stream).
-      loadWorld(center, params.r, 'osm', (stage, loaded) => set({ progress: { stage, loaded } }), ctrl.signal)
+      loadWorld(
+        center,
+        params.r,
+        'osm',
+        (stage, loaded) => set({ progress: { stage, loaded } }),
+        ctrl.signal,
+      )
         .then((w) => ready(w, [chunkFromWorld(w)]))
         .catch(fail);
     } else {
@@ -100,11 +134,18 @@ export function Game() {
           set(
             useGame.getState().status === 'ready'
               ? { streaming: st.loading }
-              : { progress: { stage: `Downloading map tiles${st.retries ? ' (tile server is slow, retrying)' : ''}`, loaded: 0 } },
+              : {
+                  progress: {
+                    stage: `Downloading map tiles${st.retries ? ' (tile server is slow, retrying)' : ''}`,
+                    loaded: 0,
+                  },
+                },
           ),
       );
       runtime.streamer = streamer;
-      runtime.landmarks = new LandmarkStreamer(streamer.proj, (cells) => set({ detailCells: cells }));
+      runtime.landmarks = new LandmarkStreamer(streamer.proj, (cells) =>
+        set({ detailCells: cells }),
+      );
       streamer
         .start()
         .then((w) => ready(w, streamer!.loadedChunks()))
@@ -126,9 +167,14 @@ export function Game() {
         <>
           <Canvas
             shadows={{ type: PCFShadowMap }}
-            dpr={[1, 1.75]}
+            dpr={[1, 1.5]}
             // Far plane just past the fog: nothing beyond it is visible anyway.
-            camera={{ fov: 62, near: 0.3, far: Math.max(700, world.radius * 1.25), position: [spawn[0] - 8, 5, spawn[1]] }}
+            camera={{
+              fov: 62,
+              near: 0.3,
+              far: Math.max(700, world.radius * 1.25),
+              position: [spawn[0] - 8, 5, spawn[1]],
+            }}
             gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
             onCreated={(s) => {
               setCanvas(s.gl.domElement);
@@ -137,6 +183,7 @@ export function Game() {
               s.gl.debug.checkShaderErrors = false;
             }}
           >
+            <AdaptiveResolution />
             <Suspense fallback={null}>
               <Environment radius={world.radius} />
               <StreamTicker />
@@ -146,13 +193,14 @@ export function Game() {
               </PhysicsWorld>
             </Suspense>
           </Canvas>
+          {touch && <TouchControls prompt={prompt} />}
           <Hud world={world} prompt={prompt} name={params.name} />
         </>
       )}
       {status !== 'ready' && <LoadingScreen name={params.name} />}
+      {touch && <RotatePrompt />}
     </div>
   );
-
 }
 
 function PhysicsWorld({ children }: { children: React.ReactNode }) {
@@ -172,14 +220,24 @@ function StreamTicker() {
     if (now - last.current < 500) return;
     last.current = now;
     runtime.streamer?.update(runtime.focus.x, runtime.focus.z);
-    if (useGame.getState().status === 'ready') runtime.landmarks?.update(runtime.focus.x, runtime.focus.z);
+    if (useGame.getState().status === 'ready')
+      runtime.landmarks?.update(runtime.focus.x, runtime.focus.z);
   });
   return null;
 }
 
-function World3D({ world, spawn, onPrompt }: { world: World; spawn: Vec2; onPrompt: (p: string | null) => void }) {
+function World3D({
+  world,
+  spawn,
+  onPrompt,
+}: {
+  world: World;
+  spawn: Vec2;
+  onPrompt: (p: string | null) => void;
+}) {
   const vehicles = useGame((s) => s.vehicles);
   const chunks = useGame((s) => s.chunks);
+  const heliPad = useGame((s) => s.heliPad);
   return (
     <>
       <City world={world} chunks={chunks} />
@@ -187,6 +245,7 @@ function World3D({ world, spawn, onPrompt }: { world: World; spawn: Vec2; onProm
       {vehicles.map((v) => (
         <Vehicle key={v.id} spawn={v} />
       ))}
+      {heliPad && <Helicopter pad={heliPad} />}
       <Traffic world={world} />
       <StreetLife world={world} />
       <Pedestrians world={world} />
@@ -214,7 +273,9 @@ function LoadingScreen({ name }: { name: string }) {
         <CardHeader className="flex-row items-center gap-3">
           <Icon3D name={status === 'error' ? 'traffic-light' : 'landmark'} className="size-12" />
           <div className="flex flex-col gap-1">
-            <CardTitle>{status === 'error' ? 'Could not load this place' : `Building ${name}`}</CardTitle>
+            <CardTitle>
+              {status === 'error' ? 'Could not load this place' : `Building ${name}`}
+            </CardTitle>
             <CardDescription>Real streets and buildings from OpenStreetMap</CardDescription>
           </div>
         </CardHeader>
@@ -240,11 +301,13 @@ function LoadingScreen({ name }: { name: string }) {
                 <span className="flex items-center gap-2">
                   <Spinner className="size-3.5" /> {progress.stage}
                 </span>
-                {progress.loaded > 0 && <span className="font-mono">{(progress.loaded / 1e6).toFixed(1)} MB</span>}
+                {progress.loaded > 0 && (
+                  <span className="font-mono">{(progress.loaded / 1e6).toFixed(1)} MB</span>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Usually a few seconds. The map keeps loading around you as you drive, and famous buildings get their real
-                domes and colours a little later.
+                Usually a few seconds. The map keeps loading around you as you drive, and famous
+                buildings get their real domes and colours a little later.
               </p>
             </>
           )}

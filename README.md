@@ -15,6 +15,19 @@ Drive any real city in your browser. Pick a place on the map and it's turned int
 
 *Top: the Colosseum, Rome. Screenshots from the game's photo mode, captured with `tools/capture` (see below).*
 
+### In game
+
+| | |
+|---|---|
+| ![Walking down Rue de la Chaussée-d'Antin, Paris](docs/media/paris-chaussee-dantin.jpg) | ![Place Saint-Germain-des-Prés, Paris](docs/media/paris-saint-germain.jpg) |
+| On foot: Rue de la Chaussée-d'Antin, Paris (photo facades, enterable shops) | Place Saint-Germain-des-Prés, Paris |
+| ![Driving up Cleveland Street, London](docs/media/london-cleveland-street.jpg) | ![West 4th Street and 7th Avenue South, New York](docs/media/nyc-west-4th-street.jpg) |
+| Driving: Cleveland Street, London (left-hand traffic) | On foot: West 4th Street, Greenwich Village, New York |
+
+![Driving a delivery down Rue Saint-Lazare at dusk, Paris](docs/media/paris-saint-lazare-drive.jpg)
+
+*Driving a delivery down Rue Saint-Lazare, Paris, at dusk.*
+
 ```bash
 pnpm install
 pnpm dev   # http://localhost:3010

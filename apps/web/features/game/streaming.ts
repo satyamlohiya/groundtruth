@@ -3,7 +3,6 @@ import {
   fetchTileWithRetry,
   mapillaryTileUrls,
   parseMapillaryTile,
-  parseTile,
   Projection,
   rectDistance,
   reverseGeocode,
@@ -18,7 +17,9 @@ import {
   type TileId,
   type World,
 } from '@groundtruth/osm';
-import { loadElevation, relativeTo } from './scene/terrain-data';
+import { prof } from './prof';
+import { relativeTo } from './scene/terrain-data';
+import { loadElevationOffThread, parseTileOffThread } from './tile-worker-client';
 import { setHeightGrid, type HeightGrid } from './terrain';
 
 const CACHE = 'osm-data-v1';
@@ -103,7 +104,7 @@ export class WorldStreamer {
     // Zero level = the ground at the start point (so the player starts at y = 0).
     const startTile = tilesFor(this.center, 1)[0];
     if (startTile) {
-      const g = await loadElevation(startTile, this.proj, this.abort.signal).catch(() => null);
+      const g = await loadElevationOffThread(startTile, this.center, this.abort.signal).catch(() => null);
       this.elevationOrigin = g ? (sampleRaw(g, 0, 0) ?? 0) : 0;
     }
     await this.ensure(0, 0, true, 150);
@@ -148,7 +149,7 @@ export class WorldStreamer {
         this.status();
         try {
           // Elevation for the same tile, in parallel (best effort: flat if it fails).
-          const elevation = loadElevation(t, this.proj, this.abort.signal).catch(() => null);
+          const elevation = loadElevationOffThread(t, this.center, this.abort.signal).catch(() => null);
           const buf = await fetchTileWithRetry(tileUrl(template, t), cachedFetch, this.abort.signal, () => {
             this.retries++;
             this.status();
@@ -158,7 +159,10 @@ export class WorldStreamer {
             // The first height loaded at the start point becomes y = 0 (the city sits around 0).
             setHeightGrid(key, relativeTo(grid, this.elevationOrigin ?? 0));
           }
-          this.chunks.set(key, parseTile(t, buf, this.proj));
+          // Parsed in the worker (the buffer is handed over to it).
+          const chunk = await parseTileOffThread(t, buf, this.center);
+          if (this.abort.signal.aborted) return;
+          this.chunks.set(key, chunk);
           this.failedAt.delete(key);
           // Real street furniture arrives later (optional; never holds up the map).
           void this.loadStreetFeatures(t, key);
@@ -184,7 +188,7 @@ export class WorldStreamer {
       );
       const chunk = this.chunks.get(key);
       if (!chunk || !points || !signs) return;
-      const m = parseMapillaryTile(t, points, signs, this.proj);
+      const m = prof('parseMapillaryTile', () => parseMapillaryTile(t, points, signs, this.proj));
       // Mutated in place: the chunk's meshes don't depend on it, only the street props do.
       chunk.street = m.features;
       chunk.streetCoverage = m.coverage;
@@ -206,7 +210,7 @@ export class WorldStreamer {
 
   private compose(): World {
     const chunks = [...this.chunks.values()];
-    const world = composeWorld(chunks, this.center, this.radius, this.place);
+    const world = prof('composeWorld', () => composeWorld(chunks, this.center, this.radius, this.place));
     this.onWorld(world, chunks);
     return world;
   }

@@ -27,7 +27,8 @@ export type Icon3DName =
   | 'steering-wheel'
   | 'rain'
   | 'fog'
-  | 'camera';
+  | 'camera'
+  | 'helicopter';
 
 /**
  * A recolourable 3D icon. The SVG's root group (`#i`) is drawn with <use>, so the

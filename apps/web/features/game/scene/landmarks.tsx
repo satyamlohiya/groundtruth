@@ -3,7 +3,19 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, TrimeshCollider } from '@react-three/rapier';
-import { Box3, Matrix4, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
+import {
+  Box3,
+  BufferAttribute,
+  Color,
+  DoubleSide,
+  Matrix4,
+  MeshStandardMaterial,
+  Vector3,
+  type BufferGeometry,
+  type Mesh,
+  type Object3D,
+} from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { pointInRing, Projection, type LatLon, type Vec2, type World } from '@groundtruth/osm';
 import { BASE } from '@/lib/site';
@@ -25,6 +37,21 @@ export interface LandmarkEntry {
   height: number;
   /** Degrees, turns the model clockwise as seen from above. */
   rotation?: number;
+  /**
+   * Real width (model x) and depth (model z) in metres, before rotation. Stretches the model to
+   * them independently of `height` (photo scans are often out of proportion). Default: uniform scale.
+   */
+  size?: { width?: number; depth?: number };
+  /**
+   * Replace the model's materials (for untextured scans): one stone colour, an optional different
+   * colour for everything above a fraction of the height (statues on top), and smoothed normals to
+   * hide scan noise.
+   */
+  look?: {
+    color: string;
+    roughness?: number;
+    top?: { above: number; color: string; metalness?: number };
+  };
   /** Model file in public/landmarks/. */
   model: string;
   /** Where generated buildings/trees are removed: a radius in metres, and/or a footprint polygon. */
@@ -60,6 +87,18 @@ export function loadManifest(): Promise<LandmarkEntry[]> {
   return manifest;
 }
 
+/** Hide zones of the manifest's landmarks, in local metres around `center`. */
+export function zonesFor(entries: LandmarkEntry[], center: LatLon): HideZone[] {
+  const proj = new Projection(center);
+  return entries
+    .map((e) => {
+      const [x, z] = proj.toLocal(e.lat, e.lon);
+      const poly = e.hide?.footprint?.map(([lat, lon]) => proj.toLocal(lat, lon));
+      return { x, z, r: e.hide?.radius ?? 0, poly: poly && poly.length >= 3 ? poly : undefined };
+    })
+    .filter((z) => z.r > 0 || z.poly);
+}
+
 const models = new Map<string, Promise<GLTF>>();
 function loadModel(file: string) {
   let p = models.get(file);
@@ -84,13 +123,8 @@ export function Landmarks({ world }: { world: World }) {
 
   // Hide zones for every landmark in the manifest (cheap), so buildings never pop in under them.
   useEffect(() => {
-    const zones: HideZone[] = entries.map((e) => {
-      const [x, z] = proj.toLocal(e.lat, e.lon);
-      const poly = e.hide?.footprint?.map(([lat, lon]) => proj.toLocal(lat, lon));
-      return { x, z, r: e.hide?.radius ?? 0, poly: poly && poly.length >= 3 ? poly : undefined };
-    });
-    set({ landmarkZones: zones.filter((z) => z.r > 0 || z.poly) });
-  }, [entries, proj, set]);
+    set({ landmarkZones: zonesFor(entries, world.center) });
+  }, [entries, world.center, set]);
 
   const last = useRef(0);
   useFrame(() => {
@@ -117,7 +151,13 @@ export function Landmarks({ world }: { world: World }) {
   );
 }
 
-const LandmarkModel = memo(function LandmarkModel({ entry, at }: { entry: LandmarkEntry; at: Vec2 }) {
+const LandmarkModel = memo(function LandmarkModel({
+  entry,
+  at,
+}: {
+  entry: LandmarkEntry;
+  at: Vec2;
+}) {
   const [gltf, setGltf] = useState<GLTF | null>(null);
   useEffect(() => {
     let alive = true;
@@ -135,16 +175,26 @@ const LandmarkModel = memo(function LandmarkModel({ entry, at }: { entry: Landma
     const box = new Box3().setFromObject(body);
     const size = new Vector3();
     box.getSize(size);
-    const scale = entry.height / Math.max(size.y, 1e-3);
+    const sy = entry.height / Math.max(size.y, 1e-3);
+    const scale = new Vector3(
+      entry.size?.width ? entry.size.width / Math.max(size.x, 1e-3) : sy,
+      sy,
+      entry.size?.depth ? entry.size.depth / Math.max(size.z, 1e-3) : sy,
+    );
     const centre = new Vector3();
     box.getCenter(centre);
     // Centre on the anchor, base on the ground (converted models already are, but be forgiving).
     body.position.set(-centre.x, -box.min.y, -centre.z);
+    body.updateMatrixWorld(true);
+    const look = entry.look ? lookMaterial(entry.look) : null;
     body.traverse((o) => {
       const m = o as Mesh;
-      if (m.isMesh) {
-        m.castShadow = true;
-        m.receiveShadow = true;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      if (look && entry.look) {
+        m.geometry = paintGeometry(m.geometry, m, box, entry.look);
+        m.material = look;
       }
     });
     return { body, scale };
@@ -155,15 +205,26 @@ const LandmarkModel = memo(function LandmarkModel({ entry, at }: { entry: Landma
   const collider = useMemo(() => {
     if (!placed || entry.collider === 'none') return null;
     // Model -> landmark root transform (scale, yaw), so the collider matches what's drawn.
-    const root = new Matrix4().makeRotationY(yaw).multiply(new Matrix4().makeScale(placed.scale, placed.scale, placed.scale));
+    const root = new Matrix4()
+      .makeRotationY(yaw)
+      .multiply(new Matrix4().makeScale(placed.scale.x, placed.scale.y, placed.scale.z));
     placed.body.updateMatrixWorld(true);
     if (entry.collider === 'box') {
       const b = new Box3().setFromObject(placed.body).applyMatrix4(root);
       const v = [
-        [b.min.x, b.min.y, b.min.z], [b.max.x, b.min.y, b.min.z], [b.max.x, b.min.y, b.max.z], [b.min.x, b.min.y, b.max.z],
-        [b.min.x, b.max.y, b.min.z], [b.max.x, b.max.y, b.min.z], [b.max.x, b.max.y, b.max.z], [b.min.x, b.max.y, b.max.z],
+        [b.min.x, b.min.y, b.min.z],
+        [b.max.x, b.min.y, b.min.z],
+        [b.max.x, b.min.y, b.max.z],
+        [b.min.x, b.min.y, b.max.z],
+        [b.min.x, b.max.y, b.min.z],
+        [b.max.x, b.max.y, b.min.z],
+        [b.max.x, b.max.y, b.max.z],
+        [b.min.x, b.max.y, b.max.z],
       ].flat();
-      const idx = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+      const idx = [
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3,
+        0, 4, 3, 4, 7,
+      ];
       return { vertices: new Float32Array(v), indices: new Uint32Array(idx) };
     }
     const verts: number[] = [];
@@ -186,7 +247,9 @@ const LandmarkModel = memo(function LandmarkModel({ entry, at }: { entry: Landma
       if (index) for (let i = 0; i < index.count; i++) idx.push(base + index.getX(i));
       else for (let i = 0; i < pos.count; i++) idx.push(base + i);
     });
-    return verts.length ? { vertices: new Float32Array(verts), indices: new Uint32Array(idx) } : null;
+    return verts.length
+      ? { vertices: new Float32Array(verts), indices: new Uint32Array(idx) }
+      : null;
   }, [placed, entry, yaw]);
 
   if (!placed) return null;
@@ -203,5 +266,59 @@ const LandmarkModel = memo(function LandmarkModel({ entry, at }: { entry: Landma
     </group>
   );
 });
+
+const lookMaterials = new Map<string, MeshStandardMaterial>();
+/** Shared material for a `look`: colours come from the vertex colours painted below. */
+function lookMaterial(look: NonNullable<LandmarkEntry['look']>) {
+  const key = JSON.stringify(look);
+  let m = lookMaterials.get(key);
+  if (!m) {
+    m = new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: look.roughness ?? 0.85,
+      metalness: 0,
+      // Scans have holes and flipped bits: draw both sides so they don't show through.
+      side: DoubleSide,
+    });
+    lookMaterials.set(key, m);
+  }
+  return m;
+}
+
+const tmpV = new Vector3();
+/**
+ * Smooth the scan (merge vertices, recompute normals: hides decimation noise) and paint vertex
+ * colours: stone, a little variation, and the `top` colour above its height fraction.
+ */
+function paintGeometry(
+  src: BufferGeometry,
+  mesh: Mesh,
+  box: Box3,
+  look: NonNullable<LandmarkEntry['look']>,
+) {
+  let g = src.clone();
+  for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
+  g = mergeVertices(g, 1e-4);
+  g.computeVertexNormals();
+  const pos = g.getAttribute('position');
+  const colors = new Float32Array(pos.count * 3);
+  const stone = new Color(look.color);
+  const top = look.top ? new Color(look.top.color) : null;
+  const h = Math.max(box.max.y - box.min.y, 1e-3);
+  const c = new Color();
+  for (let i = 0; i < pos.count; i++) {
+    tmpV.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const f = (tmpV.y - box.min.y) / h;
+    const isTop = top && f > look.top!.above;
+    c.copy(isTop ? top : stone);
+    // Weathering: slightly darker near the ground and a fine random mottle.
+    const shade = (isTop ? 1 : 0.86 + Math.min(1, f * 4) * 0.14) * (0.94 + Math.random() * 0.06);
+    colors[i * 3] = c.r * shade;
+    colors[i * 3 + 1] = c.g * shade;
+    colors[i * 3 + 2] = c.b * shade;
+  }
+  g.setAttribute('color', new BufferAttribute(colors, 3));
+  return g;
+}
 
 export type { LatLon };

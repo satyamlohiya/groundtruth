@@ -131,7 +131,9 @@ export function Police({ world }: { world: World }) {
         }
       }
       // Busted: stopped next to a police car for 3 s.
-      if (nearest < 6 && me.speed < 1) {
+      // (Not while hovering over them in the helicopter.)
+      const airborne = s.mode === 'heli' && (runtime.heli?.altitude ?? 0) > 3;
+      if (nearest < 6 && me.speed < 1 && !airborne) {
         bustTimer.current += dt;
         if (bustTimer.current > 3) {
           bustTimer.current = 0;

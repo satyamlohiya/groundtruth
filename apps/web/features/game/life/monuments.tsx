@@ -24,6 +24,8 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { area, BuildingIndex, hash01, pointInRing, type Vec2, type World } from '@groundtruth/osm';
 import { mergedColliders } from '../scene/colliders';
+import { inZone, type HideZone } from '../scene/landmarks';
+import { useGame } from '../store';
 import { groundY } from '../terrain';
 import { useTerrainVersion } from './use-terrain';
 
@@ -76,7 +78,9 @@ function columnGeo() {
 }
 
 function obeliskGeo() {
-  const shaft = new CylinderGeometry(0.55, 0.85, 12, 4, 1).rotateY(Math.PI / 4).translate(0, 2 + 6, 0);
+  const shaft = new CylinderGeometry(0.55, 0.85, 12, 4, 1)
+    .rotateY(Math.PI / 4)
+    .translate(0, 2 + 6, 0);
   const tip = new ConeGeometry(0.78, 1.3, 4).rotateY(Math.PI / 4).translate(0, 14.65, 0);
   return mergeGeometries([new BoxGeometry(3, 2, 3).translate(0, 1, 0), shaft, tip])!;
 }
@@ -90,20 +94,42 @@ function artworkGeo() {
 
 function basinGeo() {
   // Lathe profile: outer wall, rim, inner floor.
-  const pts = [new Vector2(0, 0.05), new Vector2(3.4, 0.05), new Vector2(3.5, 0.7), new Vector2(3.15, 0.75), new Vector2(3.0, 0.25), new Vector2(0, 0.25)];
+  const pts = [
+    new Vector2(0, 0.05),
+    new Vector2(3.4, 0.05),
+    new Vector2(3.5, 0.7),
+    new Vector2(3.15, 0.75),
+    new Vector2(3.0, 0.25),
+    new Vector2(0, 0.25),
+  ];
   const basin = new LatheGeometry(pts, 32);
   const pedestal = new CylinderGeometry(0.35, 0.5, 1.6, 12).translate(0, 0.8, 0);
-  const bowl = new LatheGeometry([new Vector2(0, 1.5), new Vector2(1.2, 1.6), new Vector2(1.25, 1.85), new Vector2(0, 1.75)], 24);
+  const bowl = new LatheGeometry(
+    [new Vector2(0, 1.5), new Vector2(1.2, 1.6), new Vector2(1.25, 1.85), new Vector2(0, 1.75)],
+    24,
+  );
   return mergeGeometries([basin, pedestal, bowl])!;
 }
 
-function itemsFrom(world: World): Item[] {
+function itemsFrom(world: World, zones: HideZone[]): Item[] {
   const items: Item[] = [];
   const index = new BuildingIndex(world.buildings);
   for (const f of world.features ?? []) {
     let kind: Kind | null = null;
-    if (f.cls === 'monument') kind = /column/i.test(f.name) ? 'column' : /obelisk|needle|pillar/i.test(f.name) ? 'obelisk' : hash01(Math.round(f.p[0] * 7 + f.p[1] * 3), 4) < 0.5 ? 'statue' : 'obelisk';
-    else if (f.cls === 'artwork') kind = /statue|bust|memorial|monument/i.test(f.name) || hash01(Math.round(f.p[0] * 5 + f.p[1] * 11), 5) < 0.6 ? 'statue' : 'artwork';
+    if (f.cls === 'monument')
+      kind = /column/i.test(f.name)
+        ? 'column'
+        : /obelisk|needle|pillar/i.test(f.name)
+          ? 'obelisk'
+          : hash01(Math.round(f.p[0] * 7 + f.p[1] * 3), 4) < 0.5
+            ? 'statue'
+            : 'obelisk';
+    else if (f.cls === 'artwork')
+      kind =
+        /statue|bust|memorial|monument/i.test(f.name) ||
+        hash01(Math.round(f.p[0] * 5 + f.p[1] * 11), 5) < 0.6
+          ? 'statue'
+          : 'artwork';
     if (!kind) continue;
     // Monuments mapped as big buildings (e.g. the Eiffel Tower) are already there: skip those.
     if (index.contains(f.p)) continue;
@@ -125,17 +151,42 @@ function itemsFrom(world: World): Item[] {
     const c: Vec2 = [x / a.outer.length, z / a.outer.length];
     if (!pointInRing(c, a.outer) || index.contains(c)) continue;
     if (items.some((it) => Math.hypot(it.p[0] - c[0], it.p[1] - c[1]) < 8)) continue;
-    items.push({ p: c, kind: 'fountain', yaw: 0, s: Math.min(1.6, Math.max(0.8, Math.sqrt(ar) / 45)), seed: hash01(a.id, 3) });
+    items.push({
+      p: c,
+      kind: 'fountain',
+      yaw: 0,
+      s: Math.min(1.6, Math.max(0.8, Math.sqrt(ar) / 45)),
+      seed: hash01(a.id, 3),
+    });
     fountains++;
   }
-  return items;
+  // Nothing generated where a landmark model stands (a few metres of margin).
+  // Made-up plaza fountains keep well clear: the landmark is the plaza's centrepiece.
+  const grown = zones.map((z) => ({ ...z, r: z.r + 4 }));
+  const wide = zones.map((z) => ({ ...z, r: z.r + 30 }));
+  return items.filter((it) => !inZone(it.p, it.kind === 'fountain' ? wide : grown));
 }
 
 const STONE = new MeshStandardMaterial({ color: '#b8b2a6', roughness: 0.85 });
 const BRONZE = new MeshStandardMaterial({ color: '#4a5a45', roughness: 0.45, metalness: 0.75 });
 const ART = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.85 });
-const WATER = new MeshStandardMaterial({ color: '#4f8fb8', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.8 });
-const SPRAY = new MeshStandardMaterial({ color: '#e8f4ff', roughness: 0.2, transparent: true, opacity: 0.45, depthWrite: false, side: DoubleSide, emissive: '#9cc8e8', emissiveIntensity: 0.15 });
+const WATER = new MeshStandardMaterial({
+  color: '#4f8fb8',
+  roughness: 0.05,
+  metalness: 0.2,
+  transparent: true,
+  opacity: 0.8,
+});
+const SPRAY = new MeshStandardMaterial({
+  color: '#e8f4ff',
+  roughness: 0.2,
+  transparent: true,
+  opacity: 0.45,
+  depthWrite: false,
+  side: DoubleSide,
+  emissive: '#9cc8e8',
+  emissiveIntensity: 0.15,
+});
 
 interface Layer {
   geo: BufferGeometry;
@@ -148,7 +199,8 @@ interface Layer {
 }
 
 export function Monuments({ world }: { world: World }) {
-  const items = useMemo(() => itemsFrom(world), [world]);
+  const zones = useGame((s) => s.landmarkZones);
+  const items = useMemo(() => itemsFrom(world, zones), [world, zones]);
   const tv = useTerrainVersion();
   const layers = useMemo<Layer[]>(
     () => [
@@ -156,9 +208,18 @@ export function Monuments({ world }: { world: World }) {
       { geo: figureGeo(), mat: BRONZE, kinds: ['statue'], y: 1.8 },
       { geo: columnGeo(), mat: STONE, kinds: ['column'] },
       { geo: obeliskGeo(), mat: STONE, kinds: ['obelisk'] },
-      { geo: artworkGeo(), mat: ART, kinds: ['artwork'], color: (it) => new Color().setHSL(it.seed, 0.25, 0.55) },
+      {
+        geo: artworkGeo(),
+        mat: ART,
+        kinds: ['artwork'],
+        color: (it) => new Color().setHSL(it.seed, 0.25, 0.55),
+      },
       { geo: basinGeo(), mat: STONE, kinds: ['fountain'] },
-      { geo: new CylinderGeometry(2.95, 2.95, 0.05, 32).translate(0, 0.55, 0), mat: WATER, kinds: ['fountain'] },
+      {
+        geo: new CylinderGeometry(2.95, 2.95, 0.05, 32).translate(0, 0.55, 0),
+        mat: WATER,
+        kinds: ['fountain'],
+      },
     ],
     [],
   );
@@ -177,8 +238,22 @@ export function Monuments({ world }: { world: World }) {
       items.map((it) => ({
         x: it.p[0],
         z: it.p[1],
-        r: it.kind === 'fountain' ? 3.4 * it.s : it.kind === 'column' ? 2.6 : it.kind === 'obelisk' ? 1.5 : 0.85,
-        h: it.kind === 'column' ? 34 : it.kind === 'obelisk' ? 15 : it.kind === 'fountain' ? 0.8 : 3.6,
+        r:
+          it.kind === 'fountain'
+            ? 3.4 * it.s
+            : it.kind === 'column'
+              ? 2.6
+              : it.kind === 'obelisk'
+                ? 1.5
+                : 0.85,
+        h:
+          it.kind === 'column'
+            ? 34
+            : it.kind === 'obelisk'
+              ? 15
+              : it.kind === 'fountain'
+                ? 0.8
+                : 3.6,
       })),
     );
   }, [items, tv]);
@@ -191,7 +266,11 @@ export function Monuments({ world }: { world: World }) {
     const t = clock.elapsedTime;
     fountains.forEach((f, i) => {
       const k = 0.85 + 0.15 * Math.sin(t * 3 + f.seed * 10);
-      mat.compose(new Vector3(f.p[0], groundY(f.p[0], f.p[1]), f.p[1]), new Quaternion(), new Vector3(f.s * k, f.s * (0.9 + 0.2 * Math.sin(t * 2.3 + i)), f.s * k));
+      mat.compose(
+        new Vector3(f.p[0], groundY(f.p[0], f.p[1]), f.p[1]),
+        new Quaternion(),
+        new Vector3(f.s * k, f.s * (0.9 + 0.2 * Math.sin(t * 2.3 + i)), f.s * k),
+      );
       m.setMatrixAt(i, mat);
     });
     m.instanceMatrix.needsUpdate = true;
@@ -201,9 +280,20 @@ export function Monuments({ world }: { world: World }) {
   return (
     <>
       {layers.map((l, i) => (
-        <MonumentLayer key={i} layer={l} items={items.filter((it) => l.kinds.includes(it.kind))} tv={tv} />
+        <MonumentLayer
+          key={i}
+          layer={l}
+          items={items.filter((it) => l.kinds.includes(it.kind))}
+          tv={tv}
+        />
       ))}
-      {fountains.length > 0 && <instancedMesh ref={sprayRef} args={[sprayGeo, SPRAY, fountains.length]} frustumCulled={false} />}
+      {fountains.length > 0 && (
+        <instancedMesh
+          ref={sprayRef}
+          args={[sprayGeo, SPRAY, fountains.length]}
+          frustumCulled={false}
+        />
+      )}
       {colliders && (
         <RigidBody type="fixed" colliders={false}>
           <TrimeshCollider args={[colliders.vertices, colliders.indices]} />
@@ -224,7 +314,11 @@ function MonumentLayer({ layer, items, tv }: { layer: Layer; items: Item[]; tv: 
     items.forEach((it, i) => {
       const s = layer.scale ? layer.scale(it) : it.s;
       const y = groundY(it.p[0], it.p[1]) + (layer.y ?? 0) * s;
-      mat.compose(new Vector3(it.p[0], y, it.p[1]), q.setFromAxisAngle(up, it.yaw), new Vector3(s, s, s));
+      mat.compose(
+        new Vector3(it.p[0], y, it.p[1]),
+        q.setFromAxisAngle(up, it.yaw),
+        new Vector3(s, s, s),
+      );
       m.setMatrixAt(i, mat);
       if (layer.color) m.setColorAt(i, layer.color(it));
     });
@@ -233,5 +327,7 @@ function MonumentLayer({ layer, items, tv }: { layer: Layer; items: Item[]; tv: 
     m.computeBoundingSphere();
   }, [items, layer, tv]);
   if (items.length === 0) return null;
-  return <instancedMesh ref={ref} args={[layer.geo, layer.mat, items.length]} castShadow receiveShadow />;
+  return (
+    <instancedMesh ref={ref} args={[layer.geo, layer.mat, items.length]} castShadow receiveShadow />
+  );
 }
