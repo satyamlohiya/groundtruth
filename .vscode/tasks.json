@@ -1,0 +1,115 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    // ───────────── Dev ─────────────
+    {
+      // The packages are plain TS consumed from source, so there is nothing to build first.
+      "label": "dev:web",
+      "detail": "Next.js game + location picker · http://localhost:3010",
+      "icon": { "id": "globe", "color": "terminal.ansiBlue" },
+      "type": "shell",
+      "command": "pnpm dev:web",
+      "isBackground": true,
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": { "reveal": "always", "panel": "dedicated", "showReuseMessage": false, "clear": true },
+      "problemMatcher": {
+        "owner": "groundtruth-web",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activeBegins": true, "beginsPattern": "Next\\.js|Compiling", "endsPattern": "Ready in|Compiled" }
+      }
+    },
+    {
+      "label": "dev (turbo, single terminal)",
+      "detail": "Everything in one terminal via turbo",
+      "icon": { "id": "layers", "color": "terminal.ansiMagenta" },
+      "type": "shell",
+      "command": "pnpm dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+
+    // ───────────── Build & checks ─────────────
+    {
+      "label": "build",
+      "detail": "Static Next.js export via turbo",
+      "icon": { "id": "package", "color": "terminal.ansiCyan" },
+      "type": "shell",
+      "command": "pnpm build",
+      "group": "build",
+      "problemMatcher": ["$tsc"],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "type-check",
+      "icon": { "id": "check-all", "color": "terminal.ansiBlue" },
+      "type": "shell",
+      "command": "pnpm type-check",
+      "group": "test",
+      "problemMatcher": "$tsc",
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "lint",
+      "icon": { "id": "checklist", "color": "terminal.ansiYellow" },
+      "type": "shell",
+      "command": "pnpm lint",
+      "group": "test",
+      "problemMatcher": "$eslint-stylish",
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "test",
+      "detail": "node --test (packages/osm)",
+      "icon": { "id": "beaker", "color": "terminal.ansiGreen" },
+      "type": "shell",
+      "command": "pnpm test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+
+    // ───────────── Map data & assets ─────────────
+    {
+      "label": "osm:fetch",
+      "detail": "Load an area from OpenFreeMap tiles and print stats",
+      "icon": { "id": "map", "color": "terminal.ansiGreen" },
+      "type": "shell",
+      "command": "pnpm --filter @groundtruth/osm fetch ${input:lat} ${input:lon} ${input:radius}",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true }
+    },
+    {
+      "label": "osm:fetch (overpass)",
+      "detail": "Same as osm:fetch but via Overpass (slow, exact tags)",
+      "icon": { "id": "map", "color": "terminal.ansiYellow" },
+      "type": "shell",
+      "command": "pnpm --filter @groundtruth/osm fetch ${input:lat} ${input:lon} ${input:radius}",
+      "options": { "env": { "OSM_SOURCE": "overpass" } },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true }
+    },
+    {
+      "label": "textures",
+      "detail": "Regenerate textures (tools/textures/make.ts)",
+      "icon": { "id": "symbol-color", "color": "terminal.ansiMagenta" },
+      "type": "shell",
+      "command": "pnpm textures",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "update:deps",
+      "icon": { "id": "arrow-up", "color": "terminal.ansiYellow" },
+      "type": "shell",
+      "command": "pnpm deps",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    }
+  ],
+  "inputs": [
+    { "id": "lat", "type": "promptString", "description": "Latitude", "default": "52.5200" },
+    { "id": "lon", "type": "promptString", "description": "Longitude", "default": "13.4050" },
+    { "id": "radius", "type": "promptString", "description": "Radius in metres", "default": "500" }
+  ]
+}

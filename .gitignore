@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build
+dist/
+.next/
+next-env.d.ts
+out/
+*.tsbuildinfo
+
+# env
+.env
+.env.local
+.env.*.local
+
+# turbo
+.turbo/
+
+# claude
+.claude/settings.local.json
+
+# OS / IDE
+.DS_Store
+.idea/
+*.log
+
+# Raw downloaded models (converted copies live in apps/web/public/models)
+assets/incoming/

@@ -1,0 +1,70 @@
+# Build the static site (apps/web/out) and publish it to GitHub Pages.
+# One-time setup in the repo: Settings → Pages → Source: "GitHub Actions",
+# and (optional) Settings → Secrets and variables → Actions → secret MAPILLARY_TOKEN.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push replaces a queued one but never cancels a running deploy.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check
+        run: |
+          pnpm type-check
+          pnpm lint
+          pnpm test
+
+      - name: Build
+        run: pnpm build
+        env:
+          # e.g. "/groundtruth" for https://<user>.github.io/groundtruth/ (empty for a custom domain).
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          # Mapillary client token (street furniture, signs, facade colours). Optional: without it
+          # the game uses generated street furniture. It ends up in the public JS either way.
+          NEXT_PUBLIC_MAPILLARY_TOKEN: ${{ secrets.MAPILLARY_TOKEN }}
+          NEXT_TELEMETRY_DISABLED: 1
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/web/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

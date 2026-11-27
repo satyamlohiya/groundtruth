@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+  - packages/config/*
+allowBuilds:
+  esbuild: true
+  sharp: true
+minimumReleaseAgeExclude:
+  - '@betaversion/icons-react@0.1.0'

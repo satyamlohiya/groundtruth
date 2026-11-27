@@ -1,0 +1,278 @@
+'use client';
+
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { BufferAttribute, BufferGeometry, CanvasTexture, MeshStandardMaterial, SRGBColorSpace } from 'three';
+import { BuildingIndex, hash01, type Building, type Chunk, type Poi, type Vec2 } from '@groundtruth/osm';
+import { runtime } from '../runtime';
+import { sharedUniforms } from './materials';
+import { groundY } from '../terrain';
+
+/**
+ * Shop / café / restaurant name signs on building fronts, from the map's named places.
+ * Per chunk: all texts drawn into one canvas atlas, all boards merged into one mesh (one draw call).
+ */
+
+const BOARD_H = 0.72;
+const SIGN_Y = 3.62;
+const CELL_W = 384;
+const CELL_H = 48;
+const COLS = 4;
+/** Signs are drawn for the 250 m cells around the player only (each cell: one small atlas + mesh). */
+export const SIGN_CELL = 250;
+const MAX_PER_CELL = 160;
+
+interface Look {
+  bg: string;
+  fg: string;
+  font: string;
+}
+
+const SERIF = 'Georgia, "Times New Roman", serif';
+const SANS = '"Helvetica Neue", Arial, sans-serif';
+
+function lookFor(p: Poi): Look {
+  const c = p.cls;
+  const pick = <T,>(xs: T[]) => xs[Math.floor(hash01(Math.round(p.p[0] * 13 + p.p[1] * 7), 17) * xs.length)]!;
+  if (c === 'restaurant') return { bg: pick(['#7a1c1c', '#2b2b2b', '#5a3b1e', '#1f3d2b']), fg: '#f3e6c8', font: SERIF };
+  if (c === 'cafe' || c === 'bakery' || c === 'ice_cream') return { bg: pick(['#4a2f20', '#2f4a3a', '#efe6d4']), fg: '#fdf6e8', font: SERIF };
+  if (c === 'bar' || c === 'beer' || c === 'pub' || c === 'nightclub') return { bg: pick(['#1d3b2a', '#3b1d1d', '#1b2a44']), fg: '#e8c76a', font: SERIF };
+  if (c === 'fast_food') return { bg: pick(['#c0392b', '#e67e22', '#f1c40f']), fg: '#ffffff', font: SANS };
+  if (c === 'bank') return { bg: '#1f3a6b', fg: '#ffffff', font: SANS };
+  if (c === 'pharmacy' || c === 'chemist') return { bg: '#1f7a3f', fg: '#ffffff', font: SANS };
+  if (c === 'clothing_store' || c === 'shoes' || c === 'jewelry' || c === 'cosmetics') return { bg: pick(['#111111', '#f4f1ea', '#2a2a2a']), fg: pick(['#d9b45a', '#ffffff', '#111111']), font: pick([SERIF, SANS]) };
+  if (c === 'lodging') return { bg: '#2c2c54', fg: '#f0e2b6', font: SERIF };
+  if (c === 'grocery' || c === 'supermarket' || c === 'convenience' || c === 'deli' || c === 'butcher') return { bg: pick(['#1e6b3a', '#c0392b', '#0f4c81']), fg: '#ffffff', font: SANS };
+  if (c === 'hairdresser') return { bg: pick(['#5b2a5e', '#111111', '#f2d7e0']), fg: '#ffffff', font: SERIF };
+  return { bg: pick(['#2d3436', '#0f4c81', '#6d214f', '#1b4d3e', '#7f5539', '#ece6da', '#b33939']), fg: '#ffffff', font: SANS };
+}
+
+/** Readable text colour on light boards. */
+const textOn = (l: Look) => (['#efe6d4', '#f4f1ea', '#ece6da', '#f2d7e0'].includes(l.bg) && l.fg === '#ffffff' ? '#1b1b1b' : l.fg);
+
+interface Wall {
+  a: Vec2;
+  b: Vec2;
+  /** Outward unit normal. */
+  n: Vec2;
+  len: number;
+}
+
+interface Sign {
+  poi: Poi;
+  c: Vec2;
+  /** Along-wall unit direction (left -> right as seen from the street). */
+  t: Vec2;
+  n: Vec2;
+  w: number;
+  look: Look;
+  /** Width of the text in the atlas cell, px. */
+  px: number;
+}
+
+function wallsOf(buildings: Building[]): { grid: Map<string, Wall[]>; cell: number } {
+  const cell = 25;
+  const grid = new Map<string, Wall[]>();
+  for (const b of buildings) {
+    if (b.minHeight > 1 || b.height < 4.2) continue;
+    const r = b.outer;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!;
+      const c = r[(i + 1) % r.length]!;
+      const dx = c[0] - a[0];
+      const dz = c[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 2.6) continue;
+      const w: Wall = { a, b: c, n: [-dz / len, dx / len], len };
+      const mx = (a[0] + c[0]) / 2;
+      const mz = (a[1] + c[1]) / 2;
+      const k = `${Math.floor(mx / cell)},${Math.floor(mz / cell)}`;
+      let list = grid.get(k);
+      if (!list) grid.set(k, (list = []));
+      list.push(w);
+    }
+  }
+  return { grid, cell };
+}
+
+function placeSigns(chunk: Chunk, measure: (text: string, font: string) => number): Sign[] {
+  const pois = [...(chunk.pois ?? [])].sort((a, b) => a.rank - b.rank);
+  if (pois.length === 0) return [];
+  const { grid, cell } = wallsOf(chunk.buildings);
+  const index = new BuildingIndex(chunk.buildings);
+  const placed: Sign[] = [];
+  for (const poi of pois) {
+    const gx = Math.floor(poi.p[0] / cell);
+    const gz = Math.floor(poi.p[1] / cell);
+    let best: { w: Wall; q: Vec2; d: number } | undefined;
+    for (let x = gx - 1; x <= gx + 1; x++) {
+      for (let z = gz - 1; z <= gz + 1; z++) {
+        for (const w of grid.get(`${x},${z}`) ?? []) {
+          const dx = w.b[0] - w.a[0];
+          const dz = w.b[1] - w.a[1];
+          const t = Math.max(0.15, Math.min(0.85, ((poi.p[0] - w.a[0]) * dx + (poi.p[1] - w.a[1]) * dz) / (w.len * w.len)));
+          const q: Vec2 = [w.a[0] + dx * t, w.a[1] + dz * t];
+          const d = Math.hypot(q[0] - poi.p[0], q[1] - poi.p[1]);
+          if (d > 18 || (best && d >= best.d)) continue;
+          // Must face open space (a street), not a back wall against the next building.
+          if (index.contains([q[0] + w.n[0] * 3.5, q[1] + w.n[1] * 3.5])) continue;
+          best = { w, q, d };
+        }
+      }
+    }
+    if (!best) continue;
+    const look = lookFor(poi);
+    const px = Math.min(CELL_W - 24, measure(poi.name, look.font) + 28);
+    const w = Math.min(best.w.len - 0.5, (px / CELL_H) * BOARD_H);
+    if (w < 1.2) continue;
+    if (placed.some((s) => Math.hypot(s.c[0] - best!.q[0], s.c[1] - best!.q[1]) < (s.w + w) / 2 + 0.6)) continue;
+    // Tangent so the text reads left-to-right from the street: right of the outward normal.
+    const n = best.w.n;
+    const t: Vec2 = [n[1], -n[0]];
+    placed.push({ poi, c: [best.q[0] + n[0] * 0.14, best.q[1] + n[1] * 0.14], t, n, w, look, px });
+  }
+  return placed;
+}
+
+const FONT_PX = 27;
+let measureCtx: CanvasRenderingContext2D | null = null;
+function measure(text: string, font: string) {
+  measureCtx ??= document.createElement('canvas').getContext('2d')!;
+  measureCtx.font = `600 ${FONT_PX}px ${font}`;
+  return measureCtx.measureText(text).width;
+}
+
+/** Where every sign in a chunk goes, grouped by 250 m cell (cheap: no textures yet). */
+export function signsByCell(chunk: Chunk): Map<string, Sign[]> {
+  const out = new Map<string, Sign[]>();
+  for (const sgn of placeSigns(chunk, measure)) {
+    const k = `${Math.floor(sgn.c[0] / SIGN_CELL)},${Math.floor(sgn.c[1] / SIGN_CELL)}`;
+    let list = out.get(k);
+    if (!list) out.set(k, (list = []));
+    if (list.length < MAX_PER_CELL) list.push(sgn);
+  }
+  return out;
+}
+
+function buildSigns(signs: Sign[]) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const fontPx = FONT_PX;
+  if (signs.length === 0) return null;
+  const rows = Math.ceil(signs.length / COLS);
+  canvas.width = CELL_W * COLS;
+  canvas.height = rows * CELL_H;
+  signs.forEach((s, i) => {
+    const x0 = (i % COLS) * CELL_W;
+    const y0 = Math.floor(i / COLS) * CELL_H;
+    ctx.fillStyle = s.look.bg;
+    ctx.fillRect(x0, y0, s.px, CELL_H);
+    // Thin inner border, like a painted fascia.
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0 + 4, y0 + 4, s.px - 8, CELL_H - 8);
+    ctx.fillStyle = textOn(s.look);
+    ctx.font = `600 ${fontPx}px ${s.look.font}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(s.poi.name, x0 + s.px / 2, y0 + CELL_H / 2 + 2, s.px - 20);
+  });
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  const pos = new Float32Array(signs.length * 4 * 3);
+  const nrm = new Float32Array(signs.length * 4 * 3);
+  const uv = new Float32Array(signs.length * 4 * 2);
+  const idx = new Uint32Array(signs.length * 6);
+  signs.forEach((s, i) => {
+    const hw = s.w / 2;
+    const corners: [number, number, number, number][] = [
+      [-hw, SIGN_Y - BOARD_H / 2, 0, 0],
+      [hw, SIGN_Y - BOARD_H / 2, 1, 0],
+      [hw, SIGN_Y + BOARD_H / 2, 1, 1],
+      [-hw, SIGN_Y + BOARD_H / 2, 0, 1],
+    ];
+    const u0 = ((i % COLS) * CELL_W) / canvas.width;
+    const u1 = ((i % COLS) * CELL_W + s.px) / canvas.width;
+    const v1 = 1 - (Math.floor(i / COLS) * CELL_H) / canvas.height;
+    const v0 = 1 - ((Math.floor(i / COLS) + 1) * CELL_H) / canvas.height;
+    // The building stands on its lowest ground point; a sign on its front is close enough to this.
+    const gy = groundY(s.c[0], s.c[1]);
+    corners.forEach(([along, y, cu, cv], k) => {
+      const o = (i * 4 + k) * 3;
+      pos[o] = s.c[0] + s.t[0] * along;
+      pos[o + 1] = y + gy;
+      pos[o + 2] = s.c[1] + s.t[1] * along;
+      nrm[o] = s.n[0];
+      nrm[o + 1] = 0;
+      nrm[o + 2] = s.n[1];
+      uv[(i * 4 + k) * 2] = cu ? u1 : u0;
+      uv[(i * 4 + k) * 2 + 1] = cv ? v1 : v0;
+    });
+    const b = i * 4;
+    idx.set([b, b + 1, b + 2, b, b + 2, b + 3], i * 6);
+  });
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new BufferAttribute(uv, 2));
+  geo.setIndex(new BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  const mat = new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.12, roughness: 0.6 });
+  return { geo, mat, tex, count: signs.length };
+}
+
+/** Name signs for one 250 m cell (atlas + merged boards). */
+export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
+  const built = useMemo(() => buildSigns(signs), [signs]);
+  useEffect(
+    () => () => {
+      built?.geo.dispose();
+      built?.mat.dispose();
+      built?.tex.dispose();
+    },
+    [built],
+  );
+  // Lit at night (signs glow), a touch of self-light by day so they stay readable in shade.
+  useFrame(() => {
+    if (built) built.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
+  });
+  if (!built) return null;
+  return <mesh geometry={built.geo} material={built.mat} receiveShadow />;
+});
+
+/** Signs for the cells around the player only, swapped as you move (keeps texture memory small). */
+export function NearbySigns({ chunks }: { chunks: Chunk[] }) {
+  const placed = useMemo(() => {
+    const all = new Map<string, Sign[]>();
+    for (const c of chunks) {
+      let cache = placementCache.get(c);
+      if (!cache) placementCache.set(c, (cache = signsByCell(c)));
+      for (const [k, list] of cache) all.set(k, [...(all.get(k) ?? []), ...list]);
+    }
+    return all;
+  }, [chunks]);
+  const [around, setAround] = useState<string[]>([]);
+  const last = useRef('');
+  useFrame(() => {
+    const cx = Math.floor(runtime.focus.x / SIGN_CELL);
+    const cz = Math.floor(runtime.focus.z / SIGN_CELL);
+    const key = `${cx},${cz}`;
+    if (key === last.current) return;
+    last.current = key;
+    const keys: string[] = [];
+    for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) keys.push(`${x},${z}`);
+    setAround(keys);
+  });
+  return (
+    <>
+      {around.map((k) => {
+        const list = placed.get(k);
+        return list ? <CellSigns key={k} signs={list} /> : null;
+      })}
+    </>
+  );
+}
+
+const placementCache = new WeakMap<Chunk, Map<string, Sign[]>>();

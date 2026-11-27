@@ -1,0 +1,494 @@
+import { Color, MeshStandardMaterial, type IUniform } from 'three';
+import { attachTextures, TEX, TEX_BUMP_GLSL, TEX_GLSL } from './textures';
+
+/** Shared uniforms: 0 = day, 1 = night (windows light up, markings glow a bit). */
+export const sharedUniforms: { uNight: IUniform<number>; uWet: IUniform<number> } = {
+  uNight: { value: 0 },
+  /** 0 = dry, 1 = soaked (rain): darker, glossy roads with puddles. */
+  uWet: { value: 0 },
+};
+
+/**
+ * Buildings: vertex colours + procedural facades. Attributes (see buildBuildings):
+ *   facade  = (u along wall m, height m, window density (-1 = roof), seed)
+ *   facade2 = (style, wall top m, wall material, shopfront flag)
+ * Styles: 0 blank, 1 punched windows, 2 curtain wall, 3 ribbon windows, 4 industrial,
+ * 10 pitched tile roof, 11 flat roof. Materials: 0 plaster, 1 brick, 2 concrete, 3 stone, 4 metal.
+ * Glass gets a fake sky reflection (fresnel) through the emissive channel; lit windows at night via uNight.
+ */
+export function createBuildingMaterial() {
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = sharedUniforms.uNight;
+    attachTextures(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec4 facade;\nattribute vec4 facade2;\nvarying vec4 vFacade;\nvarying vec4 vFacade2;\nvarying vec3 vBPos;',
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;\nvFacade2 = facade2;\nvBPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+${TEX_GLSL}
+varying vec4 vFacade;
+varying vec4 vFacade2;
+varying vec3 vBPos;
+uniform float uNight;
+float gGlass = 0.0;
+float gRefl = 0.0;
+float gLit = 0.0;
+float gShopLit = 0.0;
+vec3 gShopCol = vec3(1.0, 0.88, 0.68);
+float gGlassRough = 0.15;
+float bHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float bNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), f.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Anti-aliased box mask: 1 inside half-size hs around 0.
+float bBox(vec2 p, vec2 hs, vec2 aa) {
+  vec2 d = abs(p) - hs;
+  return (1.0 - smoothstep(-aa.x, aa.x, d.x)) * (1.0 - smoothstep(-aa.y, aa.y, d.y));
+}
+// Anti-aliased thin line mask at distance 0 with half width w.
+float bLine(float d, float w, float aa) {
+  return 1.0 - smoothstep(w - aa, w + aa, abs(d));
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  float u = vFacade.x;
+  float y = vFacade.y;
+  float density = vFacade.z;
+  float seed = vFacade.w;
+  float style = vFacade2.x;
+  float H = vFacade2.y;
+  float mat = vFacade2.z;
+  float shop = vFacade2.w;
+  vec3 base = diffuseColor.rgb;
+  vec2 aa = max(vec2(fwidth(u), fwidth(y)), vec2(1e-4));
+  float px = max(aa.x, aa.y);
+  // 1 = close enough for fine detail (bricks), fades out as features shrink below a few pixels.
+  float fine = 1.0 - smoothstep(0.02, 0.06, px);
+  float near = 1.0 - smoothstep(0.25, 0.7, px);
+
+  if (uTexReady > 0.5 && style > 10.5) {
+    // Textured flat roof (bitumen / gravel), tinted by the building's roof colour.
+    gTexLayer = ${TEX.roof_flat}.0;
+    gTexUV = vBPos.xz;
+    gTexBump = 0.8 * near;
+    base = texTint(gTexLayer, gTexUV, base) * (0.92 + 0.12 * bNoise(vBPos.xz * 0.2));
+  } else if (uTexReady > 0.5 && style > 9.5) {
+    // Textured pitched roof: terracotta for warm roofs, slate for cool ones.
+    gTexLayer = base.r > base.b * 1.25 ? ${TEX.roof_terracotta}.0 : ${TEX.roof_slate}.0;
+    gTexUV = vec2(u, y * 1.4);
+    gTexBump = 1.0 * near;
+    base = texTint(gTexLayer, gTexUV, base);
+  } else if (style > 10.5) {
+    // Flat roof: membrane / gravel with large stains.
+    vec2 p = vBPos.xz;
+    base *= 0.88 + 0.14 * bNoise(p * 0.35) + 0.06 * bNoise(p * 3.0) * fine;
+  } else if (style > 9.5) {
+    // Pitched roof tiles: rows follow height (parallel to the eaves).
+    float row = y / 0.22;
+    float r = floor(row);
+    float f = fract(row);
+    float col = u / 0.3 + r * 0.5;
+    float shade = mix(1.0, 0.7, smoothstep(0.65, 1.0, f));
+    shade *= 0.9 + 0.2 * bHash(vec2(floor(col), r) + seed * 31.0);
+    // Vertical gaps between tiles.
+    shade *= 1.0 - 0.15 * (1.0 - bLine(fract(col) - 0.5, 0.46, 0.03));
+    base *= mix(0.95, shade, fine);
+    base *= 0.92 + 0.12 * bNoise(vBPos.xz * 0.5);
+  } else {
+    // ---- Wall material ----
+    if (uTexReady > 0.5) {
+      // Photo textures (generated locally), tinted by the building's colour so every building differs.
+      float warm = step(base.b * 1.15, base.r) * step(0.45, bHash(vec2(seed, 3.0)));
+      // Map data rarely says what a wall is made of: red/brown walls are usually brick in reality.
+      float pick = bHash(vec2(seed, 5.0));
+      bool reddish = base.r > base.g * 1.22 && base.r > base.b * 1.35;
+      bool brownish = base.r > base.b * 1.25 && base.g > base.b * 1.08 && !reddish;
+      if (mat < 0.5 && reddish && pick < 0.8) mat = 1.0;
+      if (mat < 0.5 && brownish && pick < 0.45) mat = 1.0;
+      gTexLayer = mat < 0.5 ? (warm > 0.5 ? ${TEX.plaster_warm}.0 : ${TEX.plaster_white}.0)
+        : mat < 1.5 ? (base.r > base.g * 1.3 ? ${TEX.brick_red}.0 : ${TEX.brick_yellow}.0)
+        : mat < 2.5 ? ${TEX.concrete}.0
+        : mat < 3.5 ? ${TEX.stone_blocks}.0
+        : ${TEX.metal_cladding}.0;
+      gTexUV = vec2(u + seed * 17.0, y);
+      gTexBump = (mat > 0.5 && mat < 1.5 ? 0.9 : 0.7) * near;
+      base = texTint(gTexLayer, gTexUV, base);
+      // Weathering: soft stains and rain streaks so smooth render/concrete doesn't look like paint.
+      float streak = bNoise(vec2(u * 1.3, y * 0.08)) * bNoise(vec2(u * 0.4, y * 0.5));
+      base *= (0.9 + 0.14 * bNoise(vec2(u, y) * 0.35)) * (1.0 - 0.12 * smoothstep(0.35, 0.8, streak));
+    } else if (mat < 0.5) {
+      base *= 0.94 + 0.09 * bNoise(vec2(u, y) * 0.6) + 0.03 * bNoise(vec2(u, y) * 6.0) * fine;
+    } else if (mat < 1.5) {
+      float by = y / 0.075;
+      float row = floor(by);
+      float bx = u / 0.23 + mod(row, 2.0) * 0.5;
+      float mortar = max(smoothstep(0.82, 0.9, fract(by)), smoothstep(0.9, 0.96, fract(bx)));
+      vec3 brick = base * (0.82 + 0.3 * bHash(vec2(floor(bx), row) + seed * 7.0));
+      vec3 mortarC = vec3(0.66, 0.63, 0.58);
+      // Far: weathering patches + faint courses so brick still reads as brick.
+      vec3 farBrick = base * (0.9 + 0.14 * bNoise(vec2(u * 0.7, y * 1.6))) * (0.97 + 0.05 * bNoise(vec2(u * 4.0, y * 12.0)));
+      base = mix(farBrick, mix(brick, mortarC, mortar * 0.75), fine);
+    } else if (mat < 2.5) {
+      float hj = 1.0 - smoothstep(0.0, 0.02 + aa.y, abs(fract(y / 3.2 + 0.5) - 0.5) * 3.2);
+      float vj = 1.0 - smoothstep(0.0, 0.02 + aa.x, abs(fract(u / 3.6 + 0.5) - 0.5) * 3.6);
+      base *= (0.9 + 0.14 * bNoise(vec2(u, y) * 0.5) + 0.05 * bNoise(vec2(u, y) * 4.0) * fine) * (1.0 - 0.18 * max(hj, vj) * near);
+    } else if (mat < 3.5) {
+      float cy = y / 0.55;
+      float cr = floor(cy);
+      float cx = u / 1.1 + mod(cr, 2.0) * 0.5;
+      float j = max(1.0 - smoothstep(0.0, 0.015 + aa.y, abs(fract(cy + 0.5) - 0.5) * 0.55), 1.0 - smoothstep(0.0, 0.015 + aa.x, abs(fract(cx + 0.5) - 0.5) * 1.1));
+      base *= (0.95 + 0.07 * bHash(vec2(floor(cx), cr) + seed) * near) * (1.0 - 0.14 * j * near);
+      base *= 0.95 + 0.08 * bNoise(vec2(u, y) * 0.3);
+    } else {
+      // Corrugated metal cladding.
+      base *= 0.9 + 0.1 * mix(0.5, 0.5 + 0.5 * sin(u * 6.2831 / 0.2), fine) + 0.05 * bNoise(vec2(u, y) * 0.5);
+    }
+    // Grime towards the ground and under ledges.
+    base *= mix(0.78, 1.0, smoothstep(0.0, 2.2, y));
+
+    // ---- Openings ----
+    float floorH = 3.2;
+    float gf = shop > 0.5 ? 4.2 : 0.0;
+    float topZone = H - 1.0;
+    float yy = y - gf;
+    float fy = mod(yy, floorH);
+    float fl = floor(yy / floorH);
+    vec3 glassC = vec3(0.08, 0.1, 0.12);
+    float glass = 0.0;
+    float frame = 0.0;
+    float sill = 0.0;
+    float coverage = 0.0;
+    float winId = 0.0;
+    vec3 frameC = bHash(vec2(seed * 13.0, 1.0)) < 0.6 ? vec3(0.9, 0.88, 0.83) : base * 0.45;
+    bool upper = y > gf + 0.05 && y < topZone && density > 0.0;
+
+    if (style > 0.5 && style < 1.5 && upper) {
+      // Punched windows with frames and sills.
+      float sp = mix(2.5, 3.6, fract(seed * 7.3));
+      float cell = floor(u / sp);
+      float cx = (fract(u / sp) - 0.5) * sp;
+      float ww = sp * mix(0.3, 0.42, fract(seed * 3.1));
+      float wh = mix(1.4, 1.9, fract(seed * 5.7));
+      vec2 p = vec2(cx, fy - 0.85 - wh * 0.5);
+      vec2 hs = vec2(ww * 0.5, wh * 0.5);
+      float present = step(bHash(vec2(cell, fl) + seed * 17.0) * 0.5, density);
+      float outer = bBox(p, hs + 0.09, aa) * present;
+      glass = bBox(p, hs, aa) * present;
+      // Glazing bars on some buildings.
+      float bars = bHash(vec2(seed, 4.0)) < 0.45 ? max(bLine(p.x, 0.025, aa.x), bLine(p.y, 0.025, aa.y)) : 0.0;
+      frame = max(outer - glass, glass * bars);
+      glass *= 1.0 - bars;
+      sill = bBox(p - vec2(0.0, -hs.y - 0.14), vec2(hs.x + 0.12, 0.05), aa) * present;
+      coverage = present * (ww * wh) / (sp * floorH);
+      winId = cell * 7.0 + fl * 13.0;
+      glassC = mix(vec3(0.04, 0.05, 0.065), vec3(0.13, 0.15, 0.18), bHash(vec2(cell, fl) + seed));
+      // Curtains / blinds in some windows.
+      float blind = step(0.72, bHash(vec2(cell * 1.3, fl) + seed * 5.0));
+      float blindY = step(p.y, hs.y) * step(hs.y - wh * (0.3 + 0.5 * bHash(vec2(cell, fl * 2.0))), p.y);
+      glassC = mix(glassC, vec3(0.72, 0.66, 0.55), blind * blindY * 0.85);
+      gGlassRough = 0.12;
+      gRefl = 0.45;
+    } else if (style > 1.5 && style < 2.5 && y > gf + 0.05) {
+      // Curtain wall: glass panels, mullions, spandrels at each slab.
+      float sp = 1.5;
+      float mull = bLine(fract(u / sp + 0.5) - 0.5, 0.035 / sp, aa.x / sp);
+      float spandrel = 1.0 - smoothstep(0.55, 0.55 + aa.y, fy);
+      float tint = fract(seed * 11.7);
+      glassC = tint < 0.3 ? vec3(0.07, 0.14, 0.22) : tint < 0.55 ? vec3(0.06, 0.15, 0.16) : tint < 0.8 ? vec3(0.14, 0.12, 0.1) : vec3(0.06, 0.07, 0.09);
+      glassC *= 0.85 + 0.3 * bHash(vec2(floor(u / sp), fl) + seed);
+      glass = (1.0 - mull) * (1.0 - spandrel) * step(y, H - 0.4);
+      frame = max(mull, spandrel) * step(y, H - 0.4);
+      frameC = vec3(0.25, 0.27, 0.3);
+      coverage = 0.8;
+      winId = floor(u / sp) * 3.0 + fl * 17.0;
+      gGlassRough = 0.05;
+      gRefl = 0.95;
+    } else if (style > 2.5 && style < 3.5 && upper) {
+      // Ribbon windows.
+      float sp = 1.6;
+      float band = smoothstep(0.95, 0.95 + aa.y, fy) * (1.0 - smoothstep(2.65, 2.65 + aa.y, fy));
+      float mull = bLine(fract(u / sp + 0.5) - 0.5, 0.03 / sp, aa.x / sp);
+      glass = band * (1.0 - mull);
+      frame = band * mull;
+      frameC = vec3(0.22, 0.23, 0.25);
+      glassC = mix(vec3(0.05, 0.08, 0.11), vec3(0.09, 0.13, 0.18), fract(seed * 9.1));
+      coverage = 0.5;
+      winId = floor(u / sp) * 5.0 + fl * 11.0;
+      gGlassRough = 0.08;
+      gRefl = 0.7;
+    } else if (style > 3.5 && style < 4.5) {
+      // Industrial: a strip of high windows and big roller doors.
+      float sp = 6.0;
+      float cx = (fract(u / sp) - 0.5) * sp;
+      if (H > 5.0 && density >= 0.0) {
+        glass = bBox(vec2(cx, y - (H - 2.2)), vec2(1.6, 0.5), aa) * step(0.0, density - 0.01);
+        coverage = 0.08;
+      }
+      float dsp = 18.0;
+      float dx = (fract(u / dsp + 0.37 * seed) - 0.5) * dsp;
+      float door = bBox(vec2(dx, y - 2.1), vec2(2.1, 2.1), aa) * step(0.01, density + 1.0) * step(4.6, H) * step(bHash(vec2(floor(u / dsp), seed)), 0.6);
+      vec3 doorC = vec3(0.45, 0.47, 0.5) * (0.85 + 0.15 * step(0.5, fract(y / 0.25)));
+      base = mix(base, doorC, door * near + door * (1.0 - near) * 0.5);
+      gGlassRough = 0.3;
+      gRefl = 0.2;
+    }
+
+    // Ground floor
+    if (shop > 0.5 && y < gf) {
+      float ssp = mix(5.0, 8.0, fract(seed * 4.3));
+      float sid = floor(u / ssp);
+      float sx = (fract(u / ssp) - 0.5) * ssp;
+      float pilaster = 1.0 - bBox(vec2(sx, 0.0), vec2(ssp * 0.5 - 0.35, 10.0), aa);
+      float front = bBox(vec2(sx, y - 1.65), vec2(ssp * 0.5 - 0.5, 1.35), aa);
+      float fascia = bBox(vec2(sx, y - 3.55), vec2(ssp * 0.5 - 0.25, 0.38), aa);
+      float hcol = bHash(vec2(sid, seed * 3.0));
+      vec3 sign = hcol < 0.2 ? vec3(0.55, 0.1, 0.1) : hcol < 0.4 ? vec3(0.08, 0.25, 0.18) : hcol < 0.55 ? vec3(0.08, 0.12, 0.3) : hcol < 0.7 ? vec3(0.12, 0.12, 0.12) : hcol < 0.85 ? vec3(0.75, 0.55, 0.15) : vec3(0.85, 0.85, 0.82);
+      // Fake lettering on the fascia.
+      float letters = step(0.5, bHash(vec2(floor(u / 0.35), sid))) * bBox(vec2(sx, y - 3.55), vec2(ssp * 0.3, 0.14), aa);
+      vec3 shopGlass = mix(vec3(0.12, 0.13, 0.13), vec3(0.32, 0.3, 0.26), bHash(vec2(sid, 9.0)));
+      base = mix(base, base * 0.85, pilaster * 0.3);
+      base = mix(base, sign, fascia * (1.0 - pilaster));
+      base = mix(base, mix(sign, vec3(0.95), 0.7), letters * near);
+      base = mix(base, shopGlass, front * (1.0 - pilaster));
+      gGlass = max(gGlass, front * (1.0 - pilaster));
+      // About two thirds of shops are open (lit) at night, at varying brightness.
+      float open = step(0.35, bHash(vec2(sid, seed * 5.0))) * (0.5 + 0.5 * bHash(vec2(sid, 2.0)));
+      // Interior, not a flat panel: brighter towards the ceiling, shelf bands, darker floor.
+      float shelf = 0.75 + 0.25 * step(0.45, fract(y * 2.1 + bHash(vec2(floor(u / 0.9), sid)) * 0.5));
+      float interior = (0.25 + 0.75 * smoothstep(0.3, 2.9, y)) * shelf;
+      gShopLit = (front * (1.0 - pilaster) * interior + letters * 0.5) * open;
+      gShopCol = mix(vec3(1.0, 0.82, 0.58), vec3(0.85, 0.92, 1.0), step(0.6, bHash(vec2(sid, 4.0))));
+      gGlassRough = 0.1;
+      gRefl = max(gRefl, 0.5);
+    } else if (style > 0.5 && style < 1.5 && density > 0.0 && y < 2.4) {
+      // Front doors, roughly one per house width: frame, fanlight above, painted door, a step.
+      float dsp = 8.0 + 4.0 * bHash(vec2(seed, 11.0));
+      float cell = floor(u / dsp + seed);
+      float dx = (fract(u / dsp + seed) - 0.5) * dsp + (bHash(vec2(cell, seed)) - 0.5) * 2.0;
+      float has = step(bHash(vec2(cell, seed * 3.0)), 0.92);
+      float doorFrame = bBox(vec2(dx, y - 1.42), vec2(0.78, 1.42), aa) * has;
+      float door = bBox(vec2(dx, y - 1.1), vec2(0.58, 1.1), aa) * has;
+      float fan = bBox(vec2(dx, y - 2.5), vec2(0.58, 0.22), aa) * has;
+      float panel = (1.0 - bLine(fract((y - 0.15) / 0.55) - 0.5, 0.42, 0.03)) * door;
+      float step0 = bBox(vec2(dx, y - 0.06), vec2(0.95, 0.06), aa) * has;
+      float pick = bHash(vec2(cell, seed * 5.0));
+      vec3 doorC = pick < 0.3 ? vec3(0.03, 0.03, 0.035) : pick < 0.45 ? vec3(0.35, 0.04, 0.04) : pick < 0.6 ? vec3(0.04, 0.09, 0.22)
+        : pick < 0.72 ? vec3(0.04, 0.17, 0.09) : pick < 0.85 ? vec3(0.8, 0.8, 0.78) : vec3(0.28, 0.15, 0.07);
+      float vis = max(near, 0.6);
+      base = mix(base, vec3(0.86, 0.85, 0.82), doorFrame * vis);
+      base = mix(base, doorC * (0.85 + 0.15 * panel), door * vis);
+      base = mix(base, vec3(0.07, 0.09, 0.11), fan * vis);
+      base = mix(base, vec3(0.62, 0.6, 0.57), step0 * vis);
+      glass *= 1.0 - doorFrame;
+      frame *= 1.0 - doorFrame;
+      gGlass = max(gGlass, fan * 0.8);
+    }
+
+    // Cornice / top band.
+    if (style < 1.5 || style > 2.5) {
+      float ledge = bBox(vec2(0.0, y - (H - 0.95)), vec2(1.0, 0.12), aa);
+      float slab = style > 0.5 && style < 1.5 && density > 0.0 && H > 7.0 ? bBox(vec2(0.0, fy - 0.04), vec2(1.0, 0.06), aa) * step(gf + 2.0, y) * step(y, topZone) * 0.5 : 0.0;
+      base = mix(base, base * 1.12 + 0.03, max(ledge, slab) * near);
+      base *= 1.0 - 0.22 * bBox(vec2(0.0, y - (H - 1.1)), vec2(1.0, 0.04), aa) * near;
+    }
+
+    // Compose openings (detailed when near, averaged tone when far).
+    vec3 detailed = base;
+    detailed = mix(detailed, frameC, frame);
+    detailed = mix(detailed, vec3(0.78, 0.75, 0.7), sill * 0.9);
+    detailed = mix(detailed, glassC, glass);
+    vec3 averaged = mix(base, glassC * 1.1, coverage * (style > 1.5 && style < 2.5 ? 1.0 : 0.9));
+    float k = style > 1.5 && style < 2.5 ? 1.0 - smoothstep(0.5, 1.2, px) : near;
+    base = mix(averaged, detailed, k);
+    gGlass = max(gGlass, mix(coverage, glass, k));
+    float litHash = bHash(vec2(winId, seed * 9.0));
+    gLit = step(0.64, litHash) * mix(coverage, glass, k) * (0.45 + 0.55 * fract(litHash * 7.3));
+  }
+  diffuseColor.rgb = base;
+}`,
+      )
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\ngTexBump *= 1.0 - gGlass;\n${TEX_BUMP_GLSL}`)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n// Brick, render and stone are matte; only glass is glossy.\nroughnessFactor = mix(max(roughnessFactor, 0.96), gGlassRough, gGlass);',
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.25, gGlass);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+{
+  // Fake sky reflection on glass (works without an environment map).
+  vec3 vdir = normalize(vViewPosition);
+  float fres = pow(1.0 - clamp(dot(normal, vdir), 0.0, 1.0), 3.0);
+  vec3 skyC = mix(vec3(0.42, 0.55, 0.72), vec3(0.03, 0.04, 0.07), uNight);
+  totalEmissiveRadiance += skyC * (0.02 + 0.3 * fres) * gGlass * gRefl;
+  // Mostly warm interiors, some cool white offices / TV glow.
+  vec3 litC = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, fract(gLit * 13.7 + vFacade.w * 3.0)));
+  totalEmissiveRadiance += litC * gLit * uNight * 0.55;
+  totalEmissiveRadiance += gShopCol * gShopLit * uNight * 0.38;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'building-tex-v7';
+  return m;
+}
+
+/**
+ * Roads: `lane` attribute = (across, along, half width, code). code = surface + 10*lanes + 100*oneway.
+ * Draws asphalt with centre / lane / edge markings, sidewalks with kerbs and paving joints,
+ * rail with sleepers.
+ */
+export function createRoadMaterial() {
+  const m = new MeshStandardMaterial({ color: new Color('#ffffff'), roughness: 0.92, metalness: 0 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = sharedUniforms.uNight;
+    shader.uniforms.uWet = sharedUniforms.uWet;
+    attachTextures(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 lane;\nvarying vec4 vLane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+${TEX_GLSL}
+varying vec4 vLane;
+uniform float uNight;
+uniform float uWet;
+float gMark = 0.0;
+float gWetRough = 1.0;
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453);
+  float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float lineMask(float x, float centre, float halfW, float aa) {
+  return 1.0 - smoothstep(halfW - aa, halfW + aa, abs(x - centre));
+}
+float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  float across = vLane.x;
+  float along = vLane.y;
+  float hw = vLane.z;
+  float code = vLane.w;
+  float surface = mod(code, 10.0);
+  float lanes = mod(floor(code / 10.0), 10.0);
+  float oneway = step(100.0, code);
+  float aa = max(fwidth(across), 0.02);
+  float grain = noise2(floor(vec2(across, along) * 6.0)) * 0.05;
+  vec3 c;
+  if (surface < 0.5 || surface > 4.5) {
+    c = vec3(0.23, 0.235, 0.245) + grain;
+    if (uTexReady > 0.5) {
+      gTexLayer = ${TEX.asphalt}.0;
+      gTexUV = vec2(across, along);
+      gTexBump = 0.7;
+      c = texTint(gTexLayer, gTexUV, vec3(0.2, 0.205, 0.215));
+    }
+    if (surface < 0.5) {
+      vec3 white = vec3(0.92);
+      vec3 yellow = vec3(0.95, 0.75, 0.2);
+      float dash = step(0.5, fract(along / 6.0));
+      float m = 0.0;
+      vec3 mc = white;
+      if (oneway < 0.5 && lanes >= 2.0) {
+        // Centre line: solid double yellow on wide roads, dashed white otherwise.
+        if (lanes >= 4.0) { m = max(lineMask(across, 0.18, 0.07, aa), lineMask(across, -0.18, 0.07, aa)); mc = yellow; }
+        else { m = lineMask(across, 0.0, 0.08, aa) * dash; }
+        float perSide = floor(lanes / 2.0);
+        for (float i = 1.0; i < 4.0; i++) {
+          if (i >= perSide) break;
+          float off = hw * i / perSide;
+          m = max(m, (lineMask(across, off, 0.07, aa) + lineMask(across, -off, 0.07, aa)) * dash);
+        }
+      } else if (oneway > 0.5 && lanes >= 2.0) {
+        for (float i = 1.0; i < 8.0; i++) {
+          if (i >= lanes) break;
+          float off = -hw + 2.0 * hw * i / lanes;
+          m = max(m, lineMask(across, off, 0.07, aa) * dash);
+        }
+      }
+      if (hw > 2.6) m = max(m, lineMask(abs(across), hw - 0.35, 0.07, aa));
+      gMark = m;
+      c = mix(c, mc, m * 0.9);
+    }
+  } else if (surface < 1.5) {
+    // Sidewalk: paving with joints, kerb at the outer edge of the carriageway.
+    float joint = max(lineMask(fract(along / 1.5), 0.0, 0.02, 0.01), lineMask(fract(along / 1.5), 1.0, 0.02, 0.01));
+    c = vec3(0.62, 0.6, 0.57) + grain - joint * 0.08;
+    if (uTexReady > 0.5) {
+      gTexLayer = ${TEX.sidewalk}.0;
+      gTexUV = vec2(across, along);
+      gTexBump = 0.9;
+      c = texTint(gTexLayer, gTexUV, vec3(0.56, 0.55, 0.52));
+    }
+  } else if (surface < 2.5) {
+    c = vec3(0.7, 0.66, 0.58) + grain;
+    if (uTexReady > 0.5) {
+      gTexLayer = ${TEX.cobbles}.0;
+      gTexUV = vec2(across, along);
+      gTexBump = 1.0;
+      c = texTint(gTexLayer, gTexUV, vec3(0.6, 0.57, 0.52));
+    }
+  } else if (surface < 3.5) {
+    float sleeper = step(0.55, fract(along / 0.65));
+    float railL = lineMask(across, -0.72, 0.05, aa);
+    float railR = lineMask(across, 0.72, 0.05, aa);
+    c = mix(vec3(0.38, 0.35, 0.32) + grain, vec3(0.3, 0.22, 0.16), sleeper * step(abs(across), 1.2));
+    c = mix(c, vec3(0.65, 0.65, 0.68), max(railL, railR));
+  } else {
+    c = vec3(0.55, 0.47, 0.36) + grain;
+    if (uTexReady > 0.5) {
+      gTexLayer = ${TEX.dirt}.0;
+      gTexUV = vec2(across, along);
+      gTexBump = 1.0;
+      c = texTint(gTexLayer, gTexUV, vec3(0.5, 0.42, 0.32));
+    }
+  }
+  // Rain: darker, glossy surface with puddles (still water is near-mirror).
+  if (uWet > 0.001) {
+    float puddle = smoothstep(0.62, 0.72, vnoise(vec2(across, along) * 0.35) * 0.7 + vnoise(vec2(across, along) * 1.3) * 0.3);
+    puddle *= step(surface, 0.5) + step(4.5, surface);
+    c *= mix(1.0, 0.62, uWet);
+    c = mix(c, c * 0.55, puddle * uWet);
+    gWetRough = mix(1.0, mix(0.28, 0.04, puddle), uWet);
+  }
+  diffuseColor.rgb = c;
+}`,
+      )
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\ngTexBump *= 1.0 - gMark;\n${TEX_BUMP_GLSL}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = min(roughnessFactor, gWetRough);')
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.25) * gMark * uNight;',
+      );
+  };
+  m.customProgramCacheKey = () => 'road-tex-v3';
+  return m;
+}

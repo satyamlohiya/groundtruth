@@ -1,0 +1,27 @@
+@import '@groundtruth/ui/globals.css';
+/* Tailwind only scans this app by default: also scan the shared components. */
+@source "../../../packages/ui/src";
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+/* The game canvas owns the whole viewport. */
+.game-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Minimap: hide maplibre's logo/attribution chrome inside the small HUD circle (credited in the HUD). */
+.minimap .maplibregl-ctrl-bottom-left,
+.minimap .maplibregl-ctrl-bottom-right {
+  display: none;
+}
+
+@keyframes loading {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

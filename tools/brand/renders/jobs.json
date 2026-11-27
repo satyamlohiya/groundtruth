@@ -1,0 +1,12 @@
+{
+  "model": "filipstrand/Z-Image-Turbo-mflux-4bit",
+  "steps": 8,
+  "size": 1024,
+  "jobs": [
+    {
+      "prompt": "modern minimalist app icon, a glossy location pin whose head is a tiny abstract city skyline, on a deep indigo to electric blue gradient, sleek premium design like a current iOS or macOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 22,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/icon-1.png"
+    }
+  ]
+}

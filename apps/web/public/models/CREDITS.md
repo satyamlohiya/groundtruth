@@ -1,0 +1,54 @@
+# 3D model credits
+
+Converted (merged, reduced, re-textured to smaller sizes) with `pnpm models` (tools/models/convert.py).
+Modified versions of the CC-BY-NC-SA models below are shared under the same licence.
+
+## Cars (Sketchfab)
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| sedan-camry-2019.glb | [2019 Toyota Camry Hybrid XSE](https://sketchfab.com/3d-models/2019-toyota-camry-hybrid-xse-71b43f1854184e0db651c923df711e4e) | [007](https://sketchfab.com/tangwang920) | CC BY 4.0 |
+| sedan-camry-2025.glb | [2025 Toyota Camry (XV80) Hybrid](https://sketchfab.com/3d-models/2025-toyota-camry-xv80-hybrid-53f8cbf2483940fba956f4e740a3a4ae) | [Ddiaz Design](https://sketchfab.com/ddiaz-design) | CC BY-NC-SA 4.0 |
+| sport-ferrari-f355.glb | [1994 Ferrari F355 Berlinetta](https://sketchfab.com/3d-models/1994-ferrari-f355-berlinetta-b2207d1e115940beb4e25f83987a6192) | [Ddiaz Design](https://sketchfab.com/ddiaz-design) | CC BY-NC-SA 4.0 |
+| police-bmw-m6.glb | [2012 BMW M6 Coupe (F13) - Patrol](https://sketchfab.com/3d-models/2012-bmw-m6-coupe-f13-patrol-df09eab1442d43cdadab51d329045c02) | [Ddiaz Design](https://sketchfab.com/ddiaz-design) | CC BY-NC-SA 4.0 |
+| police-ferrari-f40.glb | [1987 Ferrari F40 - Patrol](https://sketchfab.com/3d-models/1987-ferrari-f40-patrol-f0f9c39aafd24e6bb36e225ed10688a4) | [Ddiaz Design](https://sketchfab.com/ddiaz-design) | CC BY-NC-SA 4.0 |
+| van-hiace-ambulance.glb | Toyota HiAce Ambulance | **unknown: add the Sketchfab link and author** | **unknown: check before publishing** |
+| hatch-milano-95.glb | [Milano '95 - Low poly model](https://sketchfab.com/3d-models/milano-95-low-poly-model-122a22d210234596ad23623588d0d166) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| hatch-lasley-67.glb | [Lasley '67 - Low poly model](https://sketchfab.com/3d-models/lasley-67-low-poly-model-1269720ec7b84c899eac77c1d325141e) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| hatch-fiat-punto.glb | [(FREE) 1995 Fiat Punto GT](https://sketchfab.com/3d-models/free-1995-fiat-punto-gt-48db6facb4b64e99b60f36b8c01185e1) | [Lionsharp Studios](https://sketchfab.com/lionsharp) | CC BY 4.0 |
+| sedan-kiri-86.glb | [Kiri '86 - Low poly model](https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| sedan-bmw-e30.glb | [Low Poly Car - BMW E30 1985 White](https://sketchfab.com/3d-models/low-poly-car-bmw-e30-1985-white-9dea494b447e442fafbddfc7eccbf158) | [ROH3D](https://sketchfab.com/roh3d) | CC BY 4.0 |
+| taxi-canyon-75.glb | [Canyon '75 Taxi - Low poly model](https://sketchfab.com/3d-models/canyon-75-taxi-low-poly-model-9e8f92a215784f3d8aaaaeab1bef54c4) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| sport-libeccio-91.glb | [Libeccio V6 '91 - Low poly model](https://sketchfab.com/3d-models/libeccio-v6-91-low-poly-model-2e14302c06b546b0821af441da718b68) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| van-pickup-c10.glb | [Low Poly Car - Chevrolet C10 Pickup 1963](https://sketchfab.com/3d-models/low-poly-car-chevrolet-c10-pickup-1963-679354c151984747bb74310ec5af8995) | [ROH3D](https://sketchfab.com/roh3d) | CC BY 4.0 |
+
+Non-commercial (NC) licences: the game must stay free and ad-free while these are included.
+Car makes and badges are trademarks of their owners.
+
+## Street props (Sketchfab)
+
+Files in props/. Scaled, re-oriented, decimated and with smaller textures.
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| lamp.glb | [Street Light Pole – Low Poly / Game Ready – Free](https://sketchfab.com/3d-models/street-light-pole-low-poly-game-ready-free-df766545c1af4184b7f0291147b21b5d) | [marcosnegrao](https://sketchfab.com/marcosnegrao) | CC BY 4.0 |
+| bench.glb | [Classic Park Bench (Low Poly)](https://sketchfab.com/3d-models/classic-park-bench-low-poly-01a5b64427984632bb44242da3813bb1) | [Berk Gedik](https://sketchfab.com/berkgedik) | CC BY 4.0 |
+| bin.glb | [Blue City Trash Can](https://sketchfab.com/3d-models/blue-city-trash-can-cb486920d18f4802b1f31bd949530240) | [Raphael Escamilla](https://sketchfab.com/Raffey) | CC BY 4.0 |
+| hydrant.glb | [Fire Hydrant](https://sketchfab.com/3d-models/fire-hydrant-d012d05e8bca49928a2944e043d93fb7) | [TraianDumbrava](https://sketchfab.com/TraianDumbrava) | CC BY 4.0 |
+| shelter.glb | [Standard Bus Stop](https://sketchfab.com/3d-models/standard-bus-stop-32cc4c5f6aa147acabdb173e2d2373fa) | [Pukka Films](https://sketchfab.com/pukkafilms) | CC BY 4.0 |
+
+## Trees (Sketchfab)
+
+Files in trees/. Unit height, detail maps removed, used for trees near the player.
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| broad-oak.glb | [Oak tree](https://sketchfab.com/3d-models/oak-tree-3dc59560f2d24345bdbe65c44636453b) | [massive-graphisme](https://sketchfab.com/greg-l) | CC BY 4.0 |
+| broad-leaf.glb | [Tree](https://sketchfab.com/3d-models/tree-615fbc82493c49569dab81a7b7e535e5) | [Billy Jackman](https://sketchfab.com/billyjackman3d) | CC BY 4.0 |
+| pine.glb | [Pine Tree [Game-ready]](https://sketchfab.com/3d-models/pine-tree-game-ready-dc3fbd9205cf4027a4455d1f415e0478) | [Wenedi (^-^)/](https://sketchfab.com/Wenedi) | CC BY 4.0 |
+| palm.glb | [Palm Tree Realistic](https://sketchfab.com/3d-models/palm-tree-realistic-ced3b31f14f940d0b7480a83e6f8c9c0) | [00amza](https://sketchfab.com/00amza) | CC BY 4.0 |
+
+## People (Adobe Mixamo)
+
+Remy and five Mixamo characters (ch07, ch21, ch22, ch31, ch42), from https://www.mixamo.com
+under the Adobe Mixamo terms (royalty-free use in games).

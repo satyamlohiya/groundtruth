@@ -1,0 +1,138 @@
+{
+  "style": "seamless tileable texture, flat orthographic photograph of SUBJECT, viewed straight on, evenly lit overcast light, no shadows, no perspective, no vanishing point, the pattern fills the whole frame edge to edge, sharp high detail, realistic, no text, no letters, no logos",
+  "size": 768,
+  "out": 512,
+  "textures": [
+    {
+      "key": "brick_red",
+      "metres": 3,
+      "bump": 2.5,
+      "subject": "an old red brick wall in running bond with light grey mortar joints"
+    },
+    {
+      "key": "brick_yellow",
+      "metres": 3,
+      "bump": 2.5,
+      "subject": "a weathered yellow London stock brick wall with dark mortar joints"
+    },
+    {
+      "key": "plaster_white",
+      "metres": 4,
+      "bump": 1.2,
+      "subject": "a smooth white painted stucco plaster wall with subtle hairline cracks and faint stains"
+    },
+    {
+      "key": "plaster_warm",
+      "metres": 4,
+      "bump": 1.2,
+      "subject": "a sandy beige textured render wall, slightly rough, Mediterranean style"
+    },
+    {
+      "key": "concrete",
+      "metres": 6,
+      "bump": 1.4,
+      "subject": "a grey precast concrete panel wall with fine pores, faint formwork lines and light weathering streaks"
+    },
+    {
+      "key": "stone_blocks",
+      "metres": 3,
+      "bump": 2.2,
+      "subject": "a pale limestone ashlar block wall with thin joints, rectangular cut stones of varying length"
+    },
+    {
+      "key": "metal_cladding",
+      "metres": 3,
+      "bump": 1.8,
+      "subject": "vertical corrugated grey metal cladding sheets on an industrial building"
+    },
+    {
+      "key": "roof_terracotta",
+      "metres": 3,
+      "bump": 2.8,
+      "subject": "terracotta clay roof tiles in overlapping rows, seen from directly above"
+    },
+    {
+      "key": "roof_slate",
+      "metres": 3,
+      "bump": 2.4,
+      "subject": "dark grey natural slate roof tiles in overlapping rows, seen from directly above"
+    },
+    {
+      "key": "roof_flat",
+      "metres": 5,
+      "bump": 1.6,
+      "subject": "a flat building rooftop covered in dark grey bitumen membrane with fine gravel, seen from directly above"
+    },
+    {
+      "key": "asphalt",
+      "metres": 6,
+      "bump": 1.5,
+      "subject": "worn dark grey asphalt road surface with fine aggregate, small cracks and patches, seen from directly above"
+    },
+    {
+      "key": "sidewalk",
+      "metres": 3,
+      "bump": 2.0,
+      "subject": "a city sidewalk of square grey concrete paving slabs with joints, slightly stained, seen from directly above"
+    },
+    {
+      "key": "cobbles",
+      "metres": 2,
+      "bump": 2.8,
+      "subject": "old granite cobblestone pavement, rounded setts in rows, seen from directly above"
+    },
+    {
+      "key": "grass",
+      "metres": 5,
+      "bump": 1.5,
+      "subject": "short green lawn grass, dense blades, seen from directly above"
+    },
+    {
+      "key": "dirt",
+      "metres": 6,
+      "bump": 1.8,
+      "subject": "dry brown dirt ground with small pebbles, seen from directly above"
+    },
+    {
+      "key": "sand",
+      "metres": 6,
+      "bump": 1.2,
+      "subject": "fine light beach sand with gentle ripples, seen from directly above"
+    },
+    {
+      "key": "marble",
+      "metres": 4,
+      "bump": 0.8,
+      "subject": "polished white marble wall panels with soft grey veins and thin joints"
+    },
+    {
+      "key": "wood",
+      "metres": 3,
+      "bump": 1.6,
+      "subject": "weathered wooden planks laid vertically, brown timber cladding"
+    },
+    {
+      "key": "bark",
+      "metres": 1.5,
+      "bump": 2.6,
+      "subject": "rough brown tree bark close-up with deep vertical furrows"
+    }
+  ],
+  "sprites": {
+    "style": "SUBJECT, isolated on a pure plain white background, studio photo, sharp focus, realistic, no shadow on the background, no text",
+    "items": [
+      {
+        "key": "leaves_broad",
+        "subject": "a dense round cluster of fresh green deciduous tree leaves on thin twigs, filling most of the frame"
+      },
+      {
+        "key": "leaves_pine",
+        "subject": "a dense cluster of dark green pine needles on short branches, filling most of the frame"
+      },
+      {
+        "key": "leaves_palm",
+        "subject": "a single long green palm frond leaf seen from above, spanning diagonally across the frame"
+      }
+    ]
+  }
+}
