@@ -14,7 +14,7 @@ const MODEL = process.env.TEXTURES_MODEL ?? 'filipstrand/Z-Image-Turbo-mflux-4bi
 interface Catalog {
   style: string;
   size: number;
-  textures: { key: string; subject: string }[];
+  textures: { key: string; subject: string; polyhaven?: string }[];
   sprites?: { style: string; items: { key: string; subject: string }[] };
 }
 const cat = JSON.parse(readFileSync(join(HERE, 'catalog.json'), 'utf8')) as Catalog;
@@ -24,7 +24,8 @@ const seed = seedArg >= 0 ? Number(args[seedArg + 1]) : 7;
 const only = args.filter((a, i) => !a.startsWith('--') && (seedArg < 0 || i !== seedArg + 1));
 // Tileable surfaces + cut-out sprites (leaves): same model, different prompt style.
 const all = [
-  ...cat.textures.map((t) => ({ key: t.key, prompt: cat.style.replace('SUBJECT', t.subject) })),
+  // Entries with `polyhaven` are real scans downloaded by process.py: nothing to render.
+  ...cat.textures.filter((t) => !t.polyhaven).map((t) => ({ key: t.key, prompt: cat.style.replace('SUBJECT', t.subject) })),
   ...(cat.sprites?.items ?? []).map((t) => ({ key: t.key, prompt: cat.sprites!.style.replace('SUBJECT', t.subject) })),
 ];
 const todo = all.filter((t) => only.length === 0 || only.includes(t.key));

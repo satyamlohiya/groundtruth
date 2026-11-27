@@ -26,3 +26,4 @@ out/
 
 # Raw downloaded models (converted copies live in apps/web/public/models)
 assets/incoming/
+tools/textures/scans/

@@ -5,79 +5,80 @@
   "textures": [
     {
       "key": "brick_red",
-      "metres": 3,
+      "polyhaven": "red_brick",
       "bump": 2.5,
       "subject": "an old red brick wall in running bond with light grey mortar joints"
     },
     {
       "key": "brick_yellow",
-      "metres": 3,
+      "polyhaven": "yellow_brick",
       "bump": 2.5,
       "subject": "a weathered yellow London stock brick wall with dark mortar joints"
     },
     {
       "key": "plaster_white",
-      "metres": 4,
+      "polyhaven": "white_plaster_02",
+      "metres": 2.5,
       "bump": 1.2,
       "subject": "a smooth white painted stucco plaster wall with subtle hairline cracks and faint stains"
     },
     {
       "key": "plaster_warm",
-      "metres": 4,
+      "polyhaven": "beige_wall_001",
       "bump": 1.2,
       "subject": "a sandy beige textured render wall, slightly rough, Mediterranean style"
     },
     {
       "key": "concrete",
-      "metres": 6,
+      "polyhaven": "concrete_wall_008",
       "bump": 1.4,
       "subject": "a grey precast concrete panel wall with fine pores, faint formwork lines and light weathering streaks"
     },
     {
       "key": "stone_blocks",
-      "metres": 3,
+      "polyhaven": "sandstone_blocks_08",
       "bump": 2.2,
       "subject": "a pale limestone ashlar block wall with thin joints, rectangular cut stones of varying length"
     },
     {
       "key": "metal_cladding",
-      "metres": 3,
+      "polyhaven": "corrugated_iron_02",
       "bump": 1.8,
       "subject": "vertical corrugated grey metal cladding sheets on an industrial building"
     },
     {
       "key": "roof_terracotta",
-      "metres": 3,
+      "polyhaven": "clay_roof_tiles_02",
       "bump": 2.8,
       "subject": "terracotta clay roof tiles in overlapping rows, seen from directly above"
     },
     {
       "key": "roof_slate",
-      "metres": 3,
+      "polyhaven": "roof_slates_03",
       "bump": 2.4,
       "subject": "dark grey natural slate roof tiles in overlapping rows, seen from directly above"
     },
     {
       "key": "roof_flat",
-      "metres": 5,
+      "polyhaven": "tarred_gravel",
       "bump": 1.6,
       "subject": "a flat building rooftop covered in dark grey bitumen membrane with fine gravel, seen from directly above"
     },
     {
       "key": "asphalt",
-      "metres": 6,
+      "polyhaven": "asphalt_02",
       "bump": 1.5,
       "subject": "worn dark grey asphalt road surface with fine aggregate, small cracks and patches, seen from directly above"
     },
     {
       "key": "sidewalk",
-      "metres": 3,
+      "polyhaven": "concrete_pavement",
       "bump": 2.0,
       "subject": "a city sidewalk of square grey concrete paving slabs with joints, slightly stained, seen from directly above"
     },
     {
       "key": "cobbles",
-      "metres": 2,
+      "polyhaven": "cobblestone_square",
       "bump": 2.8,
       "subject": "old granite cobblestone pavement, rounded setts in rows, seen from directly above"
     },
@@ -89,25 +90,25 @@
     },
     {
       "key": "dirt",
-      "metres": 6,
+      "polyhaven": "dirt",
       "bump": 1.8,
       "subject": "dry brown dirt ground with small pebbles, seen from directly above"
     },
     {
       "key": "sand",
-      "metres": 6,
+      "polyhaven": "dense_sand",
       "bump": 1.2,
       "subject": "fine light beach sand with gentle ripples, seen from directly above"
     },
     {
       "key": "marble",
-      "metres": 4,
+      "polyhaven": "marble_01",
       "bump": 0.8,
       "subject": "polished white marble wall panels with soft grey veins and thin joints"
     },
     {
       "key": "wood",
-      "metres": 3,
+      "polyhaven": "wood_planks",
       "bump": 1.6,
       "subject": "weathered wooden planks laid vertically, brown timber cladding"
     },

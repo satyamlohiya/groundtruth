@@ -12,9 +12,10 @@ import { BASE } from '@/lib/site';
 import { trackedPromise } from '../load-progress';
 
 /**
- * Surface textures generated with the local Z-Image Turbo model (tools/textures, `pnpm textures`),
- * made tileable and paired with normal maps. All layers live in two texture arrays so every
- * shader can pick a surface by index.
+ * Surface textures (tools/textures, `pnpm textures`): real photo-scanned materials from Poly Haven
+ * (CC0) where available, otherwise generated with the local Z-Image Turbo model and made
+ * tileable. All layers live in two texture arrays so every shader can pick a surface by index;
+ * the normal array's alpha holds the scan's roughness (255 where a layer has none).
  */
 export const TEX_KEYS = [
   'brick_red',
@@ -47,12 +48,14 @@ export const texUniforms: {
   uTexReady: IUniform<number>;
   uTexAvg: IUniform<Vector3[]>;
   uTexMetres: IUniform<number[]>;
+  uTexRoughAvg: IUniform<number[]>;
 } = {
   uAlbedo: { value: null },
   uNormalTex: { value: null },
   uTexReady: { value: 0 },
   uTexAvg: { value: TEX_KEYS.map(() => new Vector3(0.5, 0.5, 0.5)) },
   uTexMetres: { value: TEX_KEYS.map(() => 4) },
+  uTexRoughAvg: { value: TEX_KEYS.map(() => 1) },
 };
 
 /** Add the texture uniforms to a shader in onBeforeCompile. */
@@ -66,6 +69,8 @@ export function attachTextures(shader: { uniforms: Record<string, IUniform> }) {
  *   so one brick photo serves every brick colour.
  * - texBump(layer, uvMetres, N, strength): normal perturbed by the layer's normal map, using a
  *   screen-space tangent frame (no tangents needed). Call where `normal` is defined.
+ * - texRough(layer, uvMetres): the scan's roughness relative to its average (1 = average), to
+ *   scale a material's roughnessFactor (TEX_BUMP_GLSL does this for the layer in gTexLayer).
  */
 export const TEX_GLSL = /* glsl */ `
 uniform highp sampler2DArray uAlbedo;
@@ -73,6 +78,7 @@ uniform highp sampler2DArray uNormalTex;
 uniform float uTexReady;
 uniform vec3 uTexAvg[${LAYERS}];
 uniform float uTexMetres[${LAYERS}];
+uniform float uTexRoughAvg[${LAYERS}];
 float gTexLayer = -1.0;
 vec2 gTexUV = vec2(0.0);
 float gTexBump = 0.0;
@@ -82,8 +88,17 @@ vec3 texSample(float layer, vec2 uvm) {
 }
 vec3 texTint(float layer, vec2 uvm, vec3 tint) {
   int i = int(layer + 0.5);
-  vec3 t = texture(uAlbedo, vec3(uvm / uTexMetres[i], layer)).rgb;
-  return t / max(uTexAvg[i], vec3(0.03)) * tint;
+  vec3 avg = max(uTexAvg[i], vec3(0.03));
+  vec3 t = texture(uAlbedo, vec3(uvm / uTexMetres[i], layer)).rgb / avg;
+  // Anti-tiling: the same texture, ~4.3x larger and turned, modulates the brightness, so a
+  // 1-3 m scan doesn't show as a repeating pattern across a whole wall or road.
+  vec2 big = mat2(0.8, -0.6, 0.6, 0.8) * uvm / (uTexMetres[i] * 4.3);
+  float macro = dot(texture(uAlbedo, vec3(big, layer)).rgb / avg, vec3(0.3333));
+  return t * mix(1.0, macro, 0.45) * tint;
+}
+float texRough(float layer, vec2 uvm) {
+  int i = int(layer + 0.5);
+  return texture(uNormalTex, vec3(uvm / uTexMetres[i], layer)).a / max(uTexRoughAvg[i], 0.05);
 }
 vec3 texBump(float layer, vec2 uvm, vec3 N, vec3 viewPos, float strength) {
   int i = int(layer + 0.5);
@@ -109,6 +124,8 @@ if (uTexReady > 0.5 && gTexLayer >= 0.0 && gTexBump > 0.001) {
   // Fade the bump at grazing angles, where a flat normal map sparkles instead of looking rough.
   float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
   normal = texBump(gTexLayer, gTexUV, normal, -vViewPosition, gTexBump * smoothstep(0.08, 0.45, facing));
+  // Scanned roughness: grout and worn stone matte, polished spots glossy, around the material's own value.
+  roughnessFactor = clamp(roughnessFactor * mix(1.0, texRough(gTexLayer, gTexUV), min(gTexBump, 1.0)), 0.04, 1.0);
 }
 `;
 
@@ -121,7 +138,7 @@ export function loadSurfaceTextures(): Promise<void> {
   loading ??= (async () => {
     const metaRes = await fetch(`${BASE}/textures/textures.json`);
     if (!metaRes.ok) return;
-    const meta = (await metaRes.json()) as { size: number; textures: { key: string; metres: number }[] };
+    const meta = (await metaRes.json()) as { size: number; textures: { key: string; metres: number; source?: string }[] };
     const N = meta.size;
     const albedo = new Uint8Array(N * N * 4 * LAYERS);
     const normal = new Uint8Array(N * N * 4 * LAYERS);
@@ -142,12 +159,17 @@ export function loadSurfaceTextures(): Promise<void> {
     await Promise.all(
       TEX_KEYS.map(async (key, layer) => {
         const m = meta.textures.find((t) => t.key === key);
-        const [a, n] = await Promise.all([load(`${BASE}/textures/${key}.jpg`), load(`${BASE}/textures/${key}_n.jpg`)]);
+        const scan = m?.source?.startsWith('polyhaven:');
+        const [a, n, r] = await Promise.all([
+          load(`${BASE}/textures/${key}.jpg`),
+          load(`${BASE}/textures/${key}_n.jpg`),
+          scan ? load(`${BASE}/textures/${key}_r.jpg`) : Promise.resolve(null),
+        ]);
         if (m) texUniforms.uTexMetres.value[layer] = m.metres;
-        return { layer, a, n };
+        return { layer, a, n, r };
       }),
     ).then((list) => {
-      for (const { layer, a, n } of list) {
+      for (const { layer, a, n, r } of list) {
         const off = layer * N * N * 4;
         if (a) {
           ctx.drawImage(a, 0, 0, N, N);
@@ -168,6 +190,17 @@ export function loadSurfaceTextures(): Promise<void> {
         if (n) {
           ctx.drawImage(n, 0, 0, N, N);
           normal.set(ctx.getImageData(0, 0, N, N).data, off);
+          if (r) {
+            // Roughness into the normal map's alpha (unused otherwise).
+            ctx.drawImage(r, 0, 0, N, N);
+            const d = ctx.getImageData(0, 0, N, N).data;
+            let sum = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              normal[off + i + 3] = d[i]!;
+              sum += d[i]!;
+            }
+            texUniforms.uTexRoughAvg.value[layer] = sum / (d.length / 4) / 255;
+          }
         } else {
           for (let i = off; i < off + N * N * 4; i += 4) {
             normal[i] = 128;

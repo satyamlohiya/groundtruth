@@ -7,10 +7,16 @@ usage: uv run process.py <catalog.json> <renders_dir> <out_dir>
 For each texture: remove large lighting gradients, make it tile seamlessly (blend with a
 half-offset copy), resize, and derive a tangent-space normal map from its luminance.
 Writes <key>.jpg (albedo) and <key>_n.jpg (normal) and textures.json (list + average colours).
+
+Entries with "polyhaven": "<asset id>" use that real photo-scanned material (CC0, polyhaven.com)
+instead of a render: its colour, OpenGL normal and roughness maps (1k, cached in
+tools/textures/scans/), resized as is (they already tile). The roughness map goes to <key>_r.jpg
+and `metres` defaults to the scan's real-world size.
 """
 import json
 import os
 import sys
+import urllib.request
 
 import numpy as np
 from PIL import Image
@@ -33,7 +39,40 @@ def seamless(img: np.ndarray) -> np.ndarray:
     wgt = (wx * wy)[..., None]
     return img * wgt + rolled * (1 - wgt)
 
+SCANS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "scans")
+UA = {"User-Agent": "groundtruth-textures"}
+
+
+def polyhaven(asset: str):
+    """Download (once) an asset's 1k colour / normal / roughness maps; returns paths + metres."""
+    os.makedirs(SCANS, exist_ok=True)
+    info_path = os.path.join(SCANS, f"{asset}.json")
+    if not os.path.exists(info_path):
+        info = json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.polyhaven.com/info/{asset}", headers=UA)))
+        files = json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.polyhaven.com/files/{asset}", headers=UA)))
+        info["_urls"] = {m: files[m]["1k"]["jpg"]["url"] for m in ("Diffuse", "nor_gl", "Rough")}
+        json.dump(info, open(info_path, "w"))
+    info = json.load(open(info_path))
+    out = {}
+    for m, url in info["_urls"].items():
+        path = os.path.join(SCANS, f"{asset}_{m}.jpg")
+        if not os.path.exists(path):
+            open(path, "wb").write(urllib.request.urlopen(urllib.request.Request(url, headers=UA)).read())
+        out[m] = path
+    return out, info["dimensions"][0] / 1000
+
+
 for t in cat["textures"]:
+    if t.get("polyhaven"):
+        maps, metres = polyhaven(t["polyhaven"])
+        alb = Image.open(maps["Diffuse"]).convert("RGB").resize((N, N), Image.LANCZOS)
+        alb.save(os.path.join(dst, f"{t['key']}.jpg"), quality=88)
+        Image.open(maps["nor_gl"]).convert("RGB").resize((N, N), Image.LANCZOS).save(os.path.join(dst, f"{t['key']}_n.jpg"), quality=90)
+        Image.open(maps["Rough"]).convert("L").resize((N, N), Image.LANCZOS).save(os.path.join(dst, f"{t['key']}_r.jpg"), quality=90)
+        avg = (np.asarray(alb).astype(np.float32) / 255.0).reshape(-1, 3).mean(0)
+        meta.append({"key": t["key"], "metres": t.get("metres", round(metres, 2)), "avg": [round(float(v), 4) for v in avg], "source": f"polyhaven:{t['polyhaven']}"})
+        print("ok scan", t["key"], t["polyhaven"], round(metres, 2), "m")
+        continue
     path = os.path.join(src, f"{t['key']}.png")
     if not os.path.exists(path):
         print("missing", path)
