@@ -18,6 +18,104 @@
         "author": "Groundtruth (modelled from its measurements)",
         "license": "Original"
       }
+    },
+    {
+      "id": "eiffel-tower",
+      "name": "Eiffel Tower",
+      "lat": 48.8582604,
+      "lon": 2.2945,
+      "height": 330,
+      "rotation": 44.17,
+      "model": "eiffel-tower.glb",
+      "hide": {
+        "footprint": [
+          [48.8590739, 2.2944822],
+          [48.8582722, 2.2957283],
+          [48.8574468, 2.2945179],
+          [48.8582486, 2.2932718]
+        ]
+      },
+      "collider": "mesh",
+      "size": {
+        "width": 123.24,
+        "depth": 123.23
+      },
+      "place": {
+        "osm": "way/5013364"
+      },
+      "credit": {
+        "title": "Eiffel Tower",
+        "author": "Fre1231",
+        "url": "https://sketchfab.com/3d-models/eiffel-tower-4db4b6809be7488cab729ef182fbc3bb",
+        "license": "CC BY 4.0"
+      }
+    },
+    {
+      "id": "taj-mahal",
+      "name": "Taj Mahal",
+      "lat": 27.175009,
+      "lon": 78.0420899,
+      "height": 73,
+      "size": {
+        "width": 105.85,
+        "depth": 105.05
+      },
+      "rotation": -0.45,
+      "model": "taj-mahal.glb",
+      "hide": {
+        "footprint": [
+          [27.1755005, 78.0426397],
+          [27.1745192, 78.0426416],
+          [27.1745176, 78.0415401],
+          [27.1754988, 78.0415383]
+        ]
+      },
+      "collider": "mesh",
+      "tilt": {
+        "x": -0.745,
+        "z": 0.984
+      },
+      "place": {
+        "osm": "way/375257537",
+        "faces": "S"
+      },
+      "credit": {
+        "title": "TAJ MAHAL",
+        "author": "THE CUBE GUY (mishrau60)",
+        "url": "https://sketchfab.com/3d-models/taj-mahal-c8eb2e89098746898b94f0b556ecdefe",
+        "license": "CC BY 4.0"
+      }
+    },
+    {
+      "id": "burj-khalifa",
+      "name": "Burj Khalifa",
+      "height": 828,
+      "model": "burj-khalifa.glb",
+      "collider": "mesh",
+      "lat": 25.1972823,
+      "lon": 55.2743629,
+      "rotation": 66.08,
+      "size": {
+        "width": 159.6,
+        "depth": 138.65
+      },
+      "hide": {
+        "footprint": [
+          [25.1982969, 55.2738785],
+          [25.1975348, 55.2750266],
+          [25.1963428, 55.2740732],
+          [25.197105, 55.272925]
+        ]
+      },
+      "place": {
+        "osm": "way/446646206"
+      },
+      "credit": {
+        "title": "( FREE ) Burj Khalifa Dubai",
+        "author": "SDC PERFORMANCE™️",
+        "url": "https://sketchfab.com/3d-models/free-burj-khalifa-dubai-c1d6f5884c9c4a56b8d8f9c5555f1902",
+        "license": "CC BY 4.0"
+      }
     }
   ]
 }

@@ -428,11 +428,49 @@ def convert_people(char_dir, anim_dir):
         print(f"person {name}: {tris} -> ~9000 tris, {len(anims)} animations")
 
 
+# Per-landmark reduction for very heavy models: parts (object names containing a word) to drop,
+# and decimate ratios per part, applied before merging. Parts not listed are kept as they are.
+LANDMARK_PARTS = {
+    # 2.4M triangles: invisible rivet heads go, the fine lacing is thinned hard, girders stay sharp.
+    "eiffel-tower": {
+        "drop": ("rivet heads",),
+        "ratio": {
+            "fine diagonal lacing": 0.07,
+            "arch scrollwork": 0.12,
+            "built-up lattice beams": 0.5,
+            "railings and cornice": 0.3,
+            "connection plates": 0.4,
+            "double decorative arches": 0.5,
+        },
+    },
+}
+
+
+def reduce_parts(plan):
+    for o in meshes():
+        n = o.name.lower()
+        if any(w in n for w in plan.get("drop", ())):
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        ratio = next((r for w, r in plan.get("ratio", {}).items() if w in n), None)
+        if ratio is None:
+            continue
+        bpy.context.view_layer.objects.active = o
+        m = o.modifiers.new("decimate", "DECIMATE")
+        m.ratio = ratio
+        with bpy.context.temp_override(object=o, active_object=o):
+            bpy.ops.object.modifier_apply(modifier=m.name)
+
+
 def convert_landmark(path):
     """Big hand-made models (Eiffel Tower, Taj Mahal...): one mesh, centred, base on the ground.
     Orientation and real height are set per landmark in public/landmarks/landmarks.json."""
     reset()
     import_any(unzip_if_needed(path))
+    name = os.path.splitext(os.path.basename(path))[0].lower().replace(" ", "-")
+    plan = LANDMARK_PARTS.get(name)
+    if plan:
+        reduce_parts(plan)
     join_all_meshes()
     objs = meshes()
     lo, hi = bounds(objs)
@@ -441,9 +479,9 @@ def convert_landmark(path):
         o.location.y -= (lo.y + hi.y) / 2
         o.location.z -= lo.z
     bpy.context.view_layer.update()
-    tris = decimate_to(150000)
+    # Already reduced part by part: don't decimate the whole thing again.
+    tris = tri_count() if plan else decimate_to(150000)
     shrink_images(2048)
-    name = os.path.splitext(os.path.basename(path))[0].lower().replace(" ", "-")
     os.makedirs(os.path.join(os.path.dirname(OUT), "landmarks"), exist_ok=True)
     export(os.path.join(os.path.dirname(OUT), "landmarks", f"{name}.glb"))
     print(f"landmark {name}: {tris} tris, size {tuple(round(v, 1) for v in (hi - lo))} (model units)")

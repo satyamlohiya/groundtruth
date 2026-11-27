@@ -376,7 +376,8 @@ const CellView = memo(function CellView({
 const LandmarkCell = memo(function LandmarkCell({ cell, mats, zones }: { cell: DetailCell; mats: CityMaterials; zones: HideZone[] }) {
   const mesh = useMemo(() => buildLandmarks(zones.length ? cell.buildings.filter((b) => !inZone(b.centre, zones)) : cell.buildings), [cell, zones]);
   useEffect(() => () => mesh.geometry.dispose(), [mesh]);
-  if (cell.buildings.length === 0) return null;
+  // Check what's left after the hide zones: an empty trimesh panics Rapier ("expected instance of TA").
+  if (mesh.colliderIndices.length === 0) return null;
   return (
     <>
       <mesh geometry={mesh.geometry} material={mats.landmark} castShadow receiveShadow />

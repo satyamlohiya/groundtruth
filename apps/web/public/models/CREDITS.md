@@ -66,3 +66,6 @@ Files in ../landmarks/ (listed in landmarks.json, which the in-game Credits dial
 | File | Model | Author | Licence |
 |---|---|---|---|
 | arc-du-carrousel.glb | Arc de Triomphe du Carrousel, built by `tools/models/landmarks/arc_du_carrousel.py` from its real measurements | Groundtruth | Original |
+| taj-mahal.glb | [TAJ MAHAL](https://sketchfab.com/3d-models/taj-mahal-c8eb2e89098746898b94f0b556ecdefe) | [THE CUBE GUY](https://sketchfab.com/mishrau60) | CC BY 4.0 |
+| eiffel-tower.glb | [Eiffel Tower](https://sketchfab.com/3d-models/eiffel-tower-4db4b6809be7488cab729ef182fbc3bb) (rivets removed, lattice reduced) | [Fre1231](https://sketchfab.com/Fre1231) | CC BY 4.0 |
+| burj-khalifa.glb | [( FREE ) Burj Khalifa Dubai](https://sketchfab.com/3d-models/free-burj-khalifa-dubai-c1d6f5884c9c4a56b8d8f9c5555f1902) | [SDC PERFORMANCE™️](https://sketchfab.com/Lambo_SC04) | CC BY 4.0 |

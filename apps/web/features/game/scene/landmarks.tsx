@@ -43,6 +43,13 @@ export interface LandmarkEntry {
    */
   size?: { width?: number; depth?: number };
   /**
+   * Levels a model whose base isn't flat: degrees about model x, then z, applied before it is
+   * measured. Written by `pnpm landmarks` (tools/landmarks/place.ts), like lat/lon/rotation/size.
+   */
+  tilt?: { x: number; z: number };
+  /** Input for `pnpm landmarks` (the OSM outline to fit onto); not used by the game. */
+  place?: { osm: string; faces?: string | number; front?: string; base?: number; margin?: number; level?: boolean };
+  /**
    * Replace the model's materials (for untextured scans): one stone colour, an optional different
    * colour for everything above a fraction of the height (statues on top), and smoothed normals to
    * hide scan noise.
@@ -172,7 +179,10 @@ const LandmarkModel = memo(function LandmarkModel({
   const placed = useMemo(() => {
     if (!gltf) return null;
     const body: Object3D = gltf.scene.clone(true);
-    const box = new Box3().setFromObject(body);
+    // Same order as tools/landmarks/fit.ts applyTilt (Euler XYZ, y = 0).
+    if (entry.tilt) body.rotation.set((entry.tilt.x * Math.PI) / 180, 0, (entry.tilt.z * Math.PI) / 180);
+    body.updateMatrixWorld(true);
+    const box = new Box3().setFromObject(body, true);
     const size = new Vector3();
     box.getSize(size);
     const sy = entry.height / Math.max(size.y, 1e-3);
