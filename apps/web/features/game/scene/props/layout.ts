@@ -336,26 +336,26 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
           out.benches.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) });
           take(c.p);
         }
-      } else if (h < 0.26 && sw >= 2) {
+      } else if (h < 0.28) {
         // A row of 2-4 bicycles at the kerb, front wheels toward the road (as at a rack).
         const n = 2 + Math.floor(hash01(seed * 31 + i, 7) * 3);
         for (let b = 0; b < n; b++) {
-          const c = at(d + b * 0.75, sd, hw + 1.05);
+          const c = at(d + b * 0.75, sd, hw + Math.min(1.05, sw - 0.5));
           if (nearJunction(c.p, 8) || !free(c.p, 0.6)) break;
           out.bicycles.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) + (hash01(seed + i * 7 + b, 8) - 0.5) * 0.15 });
           take(c.p);
         }
-      } else if (h < 0.3 && sw >= 2) {
+      } else if (h < 0.33) {
         // A scooter or motorbike parked along the kerb, slightly angled.
-        const c = at(d, sd, hw + 0.8);
+        const c = at(d, sd, hw + Math.min(0.8, sw - 0.6));
         if (!nearJunction(c.p, 8) && free(c.p, 2)) {
           const back = hash01(seed * 31 + i, 9) < 0.5;
           const yaw = yawOf(back ? [-c.dir[0], -c.dir[1]] : c.dir) + 0.35 * sd * (back ? -1 : 1);
           (hash01(seed * 31 + i, 10) < 0.6 ? out.scooters : out.motorbikes).push({ p: c.p, yaw });
           take(c.p);
         }
-      } else if (h < 0.32 && major && sw >= 2.5) {
-        // Flower urns on wide sidewalks of main streets, against the building side.
+      } else if (h < 0.36 && sw >= 2.2) {
+        // Flower urns on wide sidewalks (roads ~10 m+), against the building side.
         const c = at(d, sd, hw + sw - 0.6);
         if (!nearJunction(c.p, 8) && free(c.p, 2)) {
           out.planters.push({ p: c.p, yaw: yawOf(c.dir) });
