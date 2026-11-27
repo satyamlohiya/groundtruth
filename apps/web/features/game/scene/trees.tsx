@@ -28,7 +28,7 @@ import { hash01, type Vec2, type World } from '@groundtruth/osm';
 import { BASE } from '@/lib/site';
 import { groundY } from '../terrain';
 import { runtime } from '../runtime';
-import { useTreeModels, type TreeModel } from './tree-models';
+import { loadTreeModels, useTreeModels, type TreeModel } from './tree-models';
 
 /* ------------------------------------------------------------------ */
 /* Textures (generated with the local model, see tools/textures)        */
@@ -54,6 +54,11 @@ const wind: { uTime: IUniform<number> } = { uTime: { value: 0 } };
 /** Leaves sway with height (instance position offsets the phase so trees don't move in sync). */
 function leafMaterial(map: Texture) {
   return addWind(new MeshStandardMaterial({ map, alphaTest: 0.5, side: DoubleSide, roughness: 0.85, metalness: 0 }));
+}
+
+/** Start loading the tree models (loading screen), with the same wind material as the trees use. */
+export function preloadTreeModels() {
+  return loadTreeModels(addWind);
 }
 
 /** Adds the wind sway to a leaf material (unit-height model: sway grows with local y). */

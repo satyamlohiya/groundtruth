@@ -9,6 +9,7 @@ import {
   type IUniform,
 } from 'three';
 import { BASE } from '@/lib/site';
+import { trackedPromise } from '../load-progress';
 
 /**
  * Facade kits: front-on facade photos generated with the local image model (tools/facades), cut
@@ -93,12 +94,15 @@ export function loadFacades(country: string | undefined): Promise<boolean> {
     canvas.height = N;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const load = (src: string) =>
-      new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = src;
-      });
+      trackedPromise(
+        src,
+        new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = src;
+        }),
+      );
     const images = await Promise.all(
       keys.map((k) => Promise.all([load(`${BASE}/textures/facades/${k}.jpg`), load(`${BASE}/textures/facades/${k}_m.jpg`)])),
     );

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { CAR_GROUPS } from '../groups';
 import {
   CuboidCollider,
   RigidBody,
@@ -105,7 +106,7 @@ export function driveCar(
     // Handbrake turns: rear wheels lose side grip.
     c.setWheelSideFrictionStiffness(i, input.handbrake && !front ? 0.35 : 1);
   }
-  c.updateVehicle(dt);
+  c.updateVehicle(dt, undefined, CAR_GROUPS);
   // Air drag + rolling resistance.
   const v = b.linvel();
   const sp = Math.hypot(v.x, v.z);
@@ -135,6 +136,7 @@ export function ChassisCollider() {
       position={[0, 0.12, 0]}
       friction={0.3}
       restitution={0.1}
+      collisionGroups={CAR_GROUPS}
       massProperties={{
         mass: MASS,
         centerOfMass: { x: 0, y: -0.45, z: 0 },

@@ -46,7 +46,7 @@ export function CheatDialog() {
         setError(null);
       }}
     >
-      <DialogContent className="pointer-events-auto max-h-[90vh] overflow-y-auto sm:max-w-sm">
+      <DialogContent className="game-theme pointer-events-auto max-h-[90vh] overflow-y-auto sm:max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Wand2 className="size-5" /> Cheats

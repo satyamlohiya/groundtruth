@@ -36,6 +36,12 @@ Files in props/. Scaled, re-oriented, decimated and with smaller textures.
 | bin.glb | [Blue City Trash Can](https://sketchfab.com/3d-models/blue-city-trash-can-cb486920d18f4802b1f31bd949530240) | [Raphael Escamilla](https://sketchfab.com/Raffey) | CC BY 4.0 |
 | hydrant.glb | [Fire Hydrant](https://sketchfab.com/3d-models/fire-hydrant-d012d05e8bca49928a2944e043d93fb7) | [TraianDumbrava](https://sketchfab.com/TraianDumbrava) | CC BY 4.0 |
 | shelter.glb | [Standard Bus Stop](https://sketchfab.com/3d-models/standard-bus-stop-32cc4c5f6aa147acabdb173e2d2373fa) | [Pukka Films](https://sketchfab.com/pukkafilms) | CC BY 4.0 |
+| bicycle.glb | [Classic Bicycle \| LowPoly \| Game ready](https://sketchfab.com/3d-models/classic-bicycle-lowpoly-game-ready-da6507928c0c4a5c8776008cdb9f747e) | [by__Rx](https://sketchfab.com/by__Rx) | CC BY 4.0 |
+| scooter.glb | [Vespa px125](https://sketchfab.com/3d-models/vespa-px125-d8d0022e70d048b4a87f7248655f73bf) | [alban](https://sketchfab.com/alban) | CC BY 4.0 |
+| motorbike.glb | [BMW bike](https://sketchfab.com/3d-models/bmw-bike-65ab5d6881b3480d996d0ec71af5038f) | [Aferar](https://sketchfab.com/agsaferar3) | CC BY 4.0 |
+| planter.glb | [Garden Urn](https://sketchfab.com/3d-models/garden-urn-c0c7f5fa24704a23b0f3cbdd689b8176) | [Lyskilde](https://sketchfab.com/longtail) | CC BY 4.0 |
+| statue.glb | [Memorial of President T. Masaryk - Brno](https://sketchfab.com/3d-models/memorial-of-president-t-masaryk-brno-79db408340924199963082f569cbe65a) | [3dhdscan](https://sketchfab.com/3dhdscan) | CC BY 4.0 |
+| fountain.glb | [The Old Fountain (Free)](https://sketchfab.com/3d-models/the-old-fountain-free-dd7909ffc4a84a45b3111030c51e43c6) (underground well removed) | [Shaddy](https://sketchfab.com/Shaddy) | CC BY 4.0 |
 
 ## Trees (Sketchfab)
 

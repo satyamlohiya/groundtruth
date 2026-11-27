@@ -74,6 +74,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   const { world, rapier } = useRapier();
   const mode = useGame((s) => s.mode);
   const firstPerson = useGame((s) => s.cameraView === 'first');
+  const character = useGame((s) => s.character);
 
   useEffect(() => {
     const c = world.createCharacterController(0.03);
@@ -322,7 +323,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     >
       <CapsuleCollider ref={collider} args={[0.55, 0.32]} />
       <group ref={visual} position={[0, -0.88, 0]} visible={mode === 'foot' && !firstPerson}>
-        <Person parts={parts} shirt="#e0642b" pants="#2a3448" skin="#c99a78" variant="remy" />
+        <Person parts={parts} shirt="#e0642b" pants="#2a3448" skin="#c99a78" variant={character} />
       </group>
     </RigidBody>
   );

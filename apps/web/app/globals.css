@@ -30,6 +30,38 @@ body {
   100% { transform: translateX(300%); }
 }
 
+/* In-game theme (HUD, pause menu, game dialogs): amber primary like the lobby and loading
+   screen. Dialogs render in a portal, so they carry the class themselves. */
+.game-theme {
+  --primary: 38 92% 50%;
+  --primary-foreground: 0 0% 4%;
+  --ring: 43 96% 56%;
+}
+.game-theme button[role='radio'][data-state='on'] {
+  border-color: rgb(251 191 36 / 0.8);
+  background-color: rgb(251 191 36 / 0.14);
+  color: rgb(253 230 138);
+}
+
+/* Loading screen: shimmer on the progress bar, pulsing location ring. */
+@keyframes gt-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+@keyframes gt-ping {
+  0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(3); opacity: 0; }
+}
+@keyframes gt-cash {
+  0% { transform: translateY(-4px); opacity: 0; }
+  15% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(18px); opacity: 0; }
+}
+@keyframes gt-rise {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 /* Short screens (phones held sideways): compact HUD. */
 @custom-variant short (@media (max-height: 520px));
 /* Touch devices (phones, tablets): on-screen controls instead of keyboard hints. */

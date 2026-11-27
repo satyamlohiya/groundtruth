@@ -42,7 +42,8 @@ export interface Hud {
 
 interface GameState {
   status: 'loading' | 'ready' | 'error';
-  progress: { stage: string; loaded: number };
+  /** Loading screen: current step, bytes (Overpass), map share done 0..1, extra detail line. */
+  progress: { stage: string; loaded: number; map?: number; detail?: string };
   error?: string;
   world?: World;
   /** Loaded map chunks (one per tile), rendered individually. */
@@ -84,11 +85,15 @@ interface GameState {
   muted: boolean;
   showPhotos: boolean;
   cameraView: CameraView;
+  /** Who you play as (characters.ts). */
+  character: string;
   /** Delivery jobs on/off (off by default: free roam). */
   missions: boolean;
   /** Cheats (see cheats.ts). */
   cheats: Cheats;
   showCheats: boolean;
+  /** The in-game phone (T). */
+  showPhone: boolean;
   set: (patch: Partial<GameState>) => void;
   addVehicle: (v: Omit<VehicleSpawn, 'id'>) => number;
   removeVehicle: (id: number) => void;
@@ -148,9 +153,11 @@ export const useGame = create<GameState>()(
       muted: false,
       showPhotos: false,
       cameraView: 'normal',
+      character: 'remy',
       missions: false,
       cheats: { noPolice: false, godMode: false, ironCar: false },
       showCheats: false,
+      showPhone: false,
       set: (patch) => set(patch),
       addVehicle: (v) => {
         const id = get().nextVehicleId;
@@ -176,6 +183,7 @@ export const useGame = create<GameState>()(
         showHelp: s.showHelp,
         muted: s.muted,
         cameraView: s.cameraView,
+        character: s.character,
         missions: s.missions,
         cheats: s.cheats,
       }),

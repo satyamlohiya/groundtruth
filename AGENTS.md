@@ -7,7 +7,7 @@ TypeScript monorepo (Turborepo + pnpm, Node 26), set up like exostudy.
 
 | Path | Package | What |
 |------|---------|------|
-| `apps/web` | `@groundtruth/web` | Next.js 16 static site on port 3010. `/` = location picker (mapcn map), `/play/?lat&lon&r&name[&source=osm]` = the game. |
+| `apps/web` | `@groundtruth/web` | Next.js 16 static site on port 3010. `/` = lobby (`features/picker`: character on a pad, chosen place, PLAY; full-screen mapcn map to pick a place), `/play/?lat&lon&r&name[&source=osm]` = the game. |
 | `packages/osm` | `@groundtruth/osm` | OSM → game world: buildings, roads, areas, trees, streets, road graph in local metres. Plain TS run by Node 26 (no build). |
 | `packages/ui` | `@groundtruth/ui` | shadcn/ui (new-york, zinc, lucide) + theme + mapcn `map.tsx`, same setup as exostudy's `@exo/ui`. Import `@groundtruth/ui/components/<name>`. |
 | `packages/config/typescript` | `@groundtruth/typescript-config` | Shared tsconfigs. |
@@ -37,6 +37,9 @@ OSM_SOURCE=overpass pnpm --filter @groundtruth/osm fetch ...           # same vi
 - `entities/`: `vehicle.tsx` (Rapier ray-cast vehicle, forward = +x), `player.tsx` (kinematic character controller, F = enter/exit/carjack), `traffic.tsx` (kinematic NPC cars on the road graph), `pedestrians.tsx`, `mission.tsx` (deliveries), `models.tsx` (procedural car/person models), `car-models.tsx` (GLB car bodies per traffic class).
 - Flat ground layers (ground, areas, water, roads) sit at y=0 with `depthWrite=false` and negative `renderOrder` so they never z-fight; anything that must draw before them (the sky) needs an even lower renderOrder.
 - Facade kits (`scene/facades.ts`, `tools/facades`, `pnpm facades`): AI-generated photo facades cut into ground / repeated floor / top bands, per country (France, UK, US: Paris, London, New York styles); other regions keep the procedural facades in `materials.ts`. See `docs/facades.md`.
+- Street furniture is breakable: its collider is in a Rapier group (`groups.ts`) that blocks people but not cars; cars knock props over in `scene/props/knock.ts`. Sidewalk width scales with the road (`sidewalkWidth` in `@groundtruth/osm`).
+- Playable characters: `characters.ts` (Mixamo bodies), chosen in the lobby or pause menu, stored as `character` in the store.
+- In-game phone (T): `hud/phone.tsx` (Camera, Gallery, Feed, Maps, Nearby, About). Photos are frames grabbed from the game canvas after render (`phone/gallery.ts`, R3F `addAfterEffect`), stored in IndexedDB; Feed posts/likes in localStorage; the Nearby feed is real Wikimedia Commons photos.
 - Per-frame state lives in `runtime.ts` (not React); low-frequency UI state in the zustand store (`store.ts`). `HudSync` copies live state to the store at 10 Hz.
 - Don't create/remove Rapier bodies imperatively in effects: React StrictMode double-runs effects and the world panics (`unreachable`). Use declarative `<RigidBody>`/collider components.
 - The React Compiler lint rules `immutability`, `purity`, `refs` are off for `features/game` only (imperative three.js code).

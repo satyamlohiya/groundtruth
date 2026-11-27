@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Box3, Color, MeshStandardMaterial, type Material, type Mesh, type Object3D } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BASE } from '@/lib/site';
+import { trackedGltf } from '../load-progress';
 import { CAR } from './models';
 import type { CarModel } from '../store';
 
@@ -26,6 +27,8 @@ const ALL = [...new Set(Object.values(CAR_FILES).flat())];
 const PAINT = /carpaint|carcolor|^paint$|paint_mat|bodymat/i;
 
 let cache: Promise<Record<string, GLTF>> | null = null;
+/** Set once loading finished, so cars mounted later render the real body on their first frame. */
+let loaded: Record<string, GLTF> | null = null;
 export function loadCars(): Promise<Record<string, GLTF>> {
   cache ??= (async () => {
     const loader = new GLTFLoader();
@@ -33,12 +36,13 @@ export function loadCars(): Promise<Record<string, GLTF>> {
     await Promise.all(
       ALL.map(async (f) => {
         try {
-          out[f] = await loader.loadAsync(`${BASE}/models/cars/${f}.glb`);
+          out[f] = await trackedGltf(loader, `${BASE}/models/cars/${f}.glb`);
         } catch {
           // Missing file: that body just isn't used.
         }
       }),
     );
+    loaded = Object.keys(out).length ? out : null;
     return out;
   })();
   return cache;
@@ -46,7 +50,7 @@ export function loadCars(): Promise<Record<string, GLTF>> {
 
 /** Loaded car models, or null while loading / when none exist (procedural bodies are used). */
 export function useCarModels(): Record<string, GLTF> | null {
-  const [models, setModels] = useState<Record<string, GLTF> | null>(null);
+  const [models, setModels] = useState<Record<string, GLTF> | null>(() => loaded);
   useEffect(() => {
     let alive = true;
     loadCars().then((m) => alive && setModels(Object.keys(m).length ? m : null));

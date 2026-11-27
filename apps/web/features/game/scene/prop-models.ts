@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Box3, Vector3, type BufferGeometry, type Material, type Mesh } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BASE } from '@/lib/site';
+import { trackedGltf } from '../load-progress';
 
 /**
  * Street furniture models: Sketchfab models converted by tools/models (Blender) into
  * public/models/props/<kind>.glb, real size in metres, origin at the foot, facing +x like the
- * procedural props (lamp arm along +x, bench / shelter backs on -x). Credits: public/models/CREDITS.md.
+ * procedural props (lamp arm along +x, bench / shelter backs on -x, two-wheelers' long side along x). Credits: public/models/CREDITS.md.
  */
-export const PROP_KINDS = ['lamp', 'bench', 'bin', 'hydrant', 'shelter'] as const;
+export const PROP_KINDS = ['lamp', 'bench', 'bin', 'hydrant', 'shelter', 'bicycle', 'scooter', 'motorbike', 'planter', 'statue', 'fountain'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
 
 export interface PropModel {
@@ -40,6 +41,9 @@ function lampHead(parts: PropModel['parts'], box: Box3): Vector3 {
   return n ? new Vector3(sx / n, minY, 0) : new Vector3(box.max.x - 0.4, box.max.y - 0.3, 0);
 }
 
+/** Set once loading finished (props mounted later skip the procedural stand-ins). */
+let loaded: Partial<Record<PropKind, PropModel>> | null = null;
+
 export function loadPropModels() {
   cache ??= (async () => {
     const loader = new GLTFLoader();
@@ -47,7 +51,7 @@ export function loadPropModels() {
     await Promise.all(
       PROP_KINDS.map(async (kind) => {
         try {
-          const gltf = await loader.loadAsync(`${BASE}/models/props/${kind}.glb`);
+          const gltf = await trackedGltf(loader, `${BASE}/models/props/${kind}.glb`);
           gltf.scene.updateMatrixWorld(true);
           const parts: PropModel['parts'] = [];
           gltf.scene.traverse((o) => {
@@ -70,6 +74,7 @@ export function loadPropModels() {
         }
       }),
     );
+    loaded = out;
     return out;
   })();
   return cache;
@@ -77,7 +82,7 @@ export function loadPropModels() {
 
 /** Loaded prop models, or null while loading (procedural props are drawn meanwhile). */
 export function usePropModels() {
-  const [models, setModels] = useState<Partial<Record<PropKind, PropModel>> | null>(null);
+  const [models, setModels] = useState<Partial<Record<PropKind, PropModel>> | null>(() => loaded);
   useEffect(() => {
     let alive = true;
     loadPropModels().then((m) => alive && setModels(m));

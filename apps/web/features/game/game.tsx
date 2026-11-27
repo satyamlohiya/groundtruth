@@ -1,23 +1,9 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { PCFShadowMap } from 'three';
-import { AlertTriangle } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@groundtruth/ui/components/alert';
-import { Progress } from '@groundtruth/ui/components/progress';
-import { Spinner } from '@groundtruth/ui/components/spinner';
-import { Icon3D } from '@/components/icon-3d';
-import { Button } from '@groundtruth/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@groundtruth/ui/components/card';
 import { chunkFromWorld, type Chunk, type Vec2, type World } from '@groundtruth/osm';
 import { stopFacadeSampler } from './facade-colours';
 import { AudioSync } from './audio-sync';
@@ -37,6 +23,9 @@ import { Traffic } from './entities/traffic';
 import { Vehicle } from './entities/vehicle';
 import { Helicopter } from './entities/helicopter';
 import { Hud } from './hud/hud';
+import { LoadingScreen } from './hud/loading-screen';
+import { assetProgress, onAssetProgress } from './load-progress';
+import { preloadAssets } from './preload';
 import { HudSync } from './hud-sync';
 import { useInput, useIsTouch } from './input';
 import { RotatePrompt } from './hud/rotate-prompt';
@@ -45,7 +34,6 @@ import { loadWorld } from './load-world';
 import { runtime } from './runtime';
 import { City } from './scene/city';
 import { Environment } from './scene/environment';
-import { loadSurfaceTextures } from './scene/textures';
 import { loadFacades } from './scene/facades';
 import { PostEffects } from './scene/post';
 import { setupWorld } from './setup';
@@ -73,12 +61,23 @@ export function Game() {
   const [prompt, setPrompt] = useState<string | null>(null);
   useInput(canvas);
   const touch = useIsTouch();
+  // Loading screen: stays over the canvas until the first frames have rendered with every model in.
+  const [warm, setWarm] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [assets, setAssets] = useState(assetProgress);
+  useEffect(() => onAssetProgress(() => setAssets(assetProgress())), []);
+  const reveal = () => {
+    setLeaving(true);
+    setTimeout(() => setGone(true), 800);
+  };
 
   useEffect(() => {
     const ctrl = new AbortController();
     const set = useGame.getState().set;
-    // Surface textures load alongside the map; materials switch over when they're ready.
-    void loadSurfaceTextures();
+    // Models and textures load alongside the map; the game only appears once they're all in, so
+    // the player, cars and props show up as their real models from the first frame.
+    const assetsP = preloadAssets();
     set({
       status: 'loading',
       world: undefined,
@@ -93,18 +92,28 @@ export function Game() {
     });
     const center = { lat: params.lat, lon: params.lon };
     let streamer: WorldStreamer | undefined;
+    // Newest composed world while still loading (tiles keep arriving during the asset wait).
+    let latest: { w: World; chunks: Chunk[] } | null = null;
     const ready = async (w: World, chunks: Chunk[]) => {
       // Landmark models (manifest is tiny and cached): nothing may spawn inside them.
       const zones = zonesFor(await loadManifest(), w.center);
-      // Photo facade kits for this country, if there are any (falls back to procedural facades).
-      void loadFacades(w.place.countryCode);
       if (ctrl.signal.aborted) return;
       const { player, facing, vehicles, heliPad } = setupWorld(w, zones);
+      set({ progress: { stage: 'Loading cars, people and textures', loaded: 0, map: 1 } });
+      // Photo facade kits for this country, if there are any (falls back to procedural facades).
+      await Promise.all([assetsP, loadFacades(w.place.countryCode)]);
+      if (ctrl.signal.aborted) return;
       runtime.focus.set(player[0], 0, player[1]);
       runtime.startYaw = facing;
       for (const v of vehicles) useGame.getState().addVehicle(v);
       setSpawn(player);
-      set({ world: w, chunks, heliPad, status: 'ready' });
+      set({
+        world: latest?.w ?? w,
+        chunks: latest?.chunks ?? chunks,
+        heliPad,
+        status: 'ready',
+        progress: { stage: 'Building the city', loaded: 0, map: 1 },
+      });
     };
     const fail = (err: unknown) => {
       if (ctrl.signal.aborted) return;
@@ -116,31 +125,38 @@ export function Game() {
         center,
         params.r,
         'osm',
-        (stage, loaded) => set({ progress: { stage, loaded } }),
+        (stage, loaded) => set({ progress: { stage, loaded, map: Math.min(0.95, loaded / 8e6) } }),
         ctrl.signal,
       )
         .then((w) => ready(w, [chunkFromWorld(w)]))
         .catch(fail);
     } else {
       // Vector tiles: endless map, streamed around the player.
-      set({ progress: { stage: 'Downloading map tiles', loaded: 0 } });
+      set({ progress: { stage: 'Locating', loaded: 0, map: 0.05 } });
+      // First-load tiles: the most seen pending at once is the total, so progress = finished share.
+      let mostPending = 0;
+      let mapDone = false;
       streamer = new WorldStreamer(
         center,
         params.r,
         (w, chunks) => {
           if (useGame.getState().status === 'ready') set({ world: w, chunks });
+          else latest = { w, chunks };
         },
-        (st) =>
-          set(
-            useGame.getState().status === 'ready'
-              ? { streaming: st.loading }
-              : {
-                  progress: {
-                    stage: `Downloading map tiles${st.retries ? ' (tile server is slow, retrying)' : ''}`,
-                    loaded: 0,
-                  },
-                },
-          ),
+        (st) => {
+          if (useGame.getState().status === 'ready') return set({ streaming: st.loading });
+          if (mapDone) return;
+          mostPending = Math.max(mostPending, st.loading);
+          const done = mostPending - st.loading;
+          set({
+            progress: {
+              stage: `Downloading map tiles${st.retries ? ' (tile server is slow, retrying)' : ''}`,
+              loaded: 0,
+              map: 0.15 + 0.8 * (mostPending ? done / mostPending : 0),
+              detail: `${done} / ${mostPending} tiles`,
+            },
+          });
+        },
       );
       runtime.streamer = streamer;
       runtime.landmarks = new LandmarkStreamer(streamer.proj, (cells) =>
@@ -148,7 +164,10 @@ export function Game() {
       );
       streamer
         .start()
-        .then((w) => ready(w, streamer!.loadedChunks()))
+        .then((w) => {
+          mapDone = true;
+          return ready(w, streamer!.loadedChunks());
+        })
         .catch(fail);
     }
     return () => {
@@ -191,13 +210,23 @@ export function Game() {
               <PhysicsWorld>
                 <World3D world={world} spawn={spawn} onPrompt={setPrompt} />
               </PhysicsWorld>
+              {!gone && <RevealGate onProgress={setWarm} onDone={reveal} />}
             </Suspense>
           </Canvas>
           {touch && <TouchControls prompt={prompt} />}
           <Hud world={world} prompt={prompt} name={params.name} />
         </>
       )}
-      {status !== 'ready' && <LoadingScreen name={params.name} />}
+      {!gone && (
+        <BootScreen
+          name={params.name}
+          lat={params.lat}
+          lon={params.lon}
+          assets={assets}
+          warm={warm}
+          leaving={leaving}
+        />
+      )}
       {touch && <RotatePrompt />}
     </div>
   );
@@ -263,56 +292,84 @@ function World3D({
   );
 }
 
-function LoadingScreen({ name }: { name: string }) {
+/**
+ * Mounted inside the scene once everything is in: compiles every shader, lets a few frames render
+ * (physics settles the cars, the camera finds the player), then lifts the loading screen.
+ */
+function RevealGate({ onProgress, onDone }: { onProgress: (f: number) => void; onDone: () => void }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  const frames = useRef(-1);
+  const FRAMES = 30;
+  useEffect(() => {
+    let alive = true;
+    const start = () => {
+      if (alive && frames.current < 0) frames.current = 0;
+    };
+    // Let React mount the world first; never wait more than 10 s on the compile.
+    const id = setTimeout(() => {
+      onProgress(0.2);
+      void gl.compileAsync(scene, camera).catch(() => {}).finally(start);
+    }, 100);
+    const cap = setTimeout(start, 10000);
+    return () => {
+      alive = false;
+      clearTimeout(id);
+      clearTimeout(cap);
+    };
+  }, [gl, scene, camera, onProgress]);
+  useFrame(() => {
+    if (frames.current < 0 || frames.current > FRAMES) return;
+    frames.current++;
+    onProgress(0.6 + (0.4 * frames.current) / FRAMES);
+    if (frames.current === FRAMES) onDone();
+  });
+  return null;
+}
+
+/** Overall progress: map 40 %, models and textures 40 %, building the scene (shaders) the last 20 %. */
+function BootScreen({
+  name,
+  lat,
+  lon,
+  assets,
+  warm,
+  leaving,
+}: {
+  name: string;
+  lat: number;
+  lon: number;
+  assets: ReturnType<typeof assetProgress>;
+  warm: number;
+  leaving: boolean;
+}) {
   const status = useGame((s) => s.status);
   const progress = useGame((s) => s.progress);
   const error = useGame((s) => s.error);
+  const map = progress.map ?? 0;
+  const building = status === 'ready';
+  const total = building ? 0.8 + 0.2 * warm : 0.4 * map + 0.4 * assets.fraction;
+  const mb = (assets.bytes / 1e6).toFixed(1);
+  const assetDetail = assets.files ? `${mb} MB · ${assets.done} / ${assets.files} files` : undefined;
+  const stage = building ? (warm < 0.6 ? 'Compiling shaders' : 'Spawning traffic') : progress.stage;
+  const detail = building
+    ? undefined
+    : map >= 1
+      ? assetDetail
+      : [progress.detail, progress.loaded > 0 ? `${(progress.loaded / 1e6).toFixed(1)} MB` : null, assetDetail]
+          .filter(Boolean)
+          .join('  ·  ');
   return (
-    <div className="dark flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_top,#27272a,#09090b)] p-4 text-foreground">
-      <Card className="w-full max-w-md">
-        <CardHeader className="flex-row items-center gap-3">
-          <Icon3D name={status === 'error' ? 'traffic-light' : 'landmark'} className="size-12" />
-          <div className="flex flex-col gap-1">
-            <CardTitle>
-              {status === 'error' ? 'Could not load this place' : `Building ${name}`}
-            </CardTitle>
-            <CardDescription>Real streets and buildings from OpenStreetMap</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {status === 'error' ? (
-            <>
-              <Alert variant="destructive">
-                <AlertTriangle />
-                <AlertTitle>Map data didn&apos;t arrive</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-              <div className="flex gap-2">
-                <Button onClick={() => window.location.reload()}>Try again</Button>
-                <Button variant="outline" asChild>
-                  <Link href="/">Pick another place</Link>
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Progress />
-              <div className="flex items-center justify-between text-sm text-muted-foreground">
-                <span className="flex items-center gap-2">
-                  <Spinner className="size-3.5" /> {progress.stage}
-                </span>
-                {progress.loaded > 0 && (
-                  <span className="font-mono">{(progress.loaded / 1e6).toFixed(1)} MB</span>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Usually a few seconds. The map keeps loading around you as you drive, and famous
-                buildings get their real domes and colours a little later.
-              </p>
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <LoadingScreen
+      name={name}
+      lat={lat}
+      lon={lon}
+      progress={total}
+      stage={stage}
+      detail={detail || undefined}
+      error={status === 'error' ? error : undefined}
+      leaving={leaving}
+    />
   );
 }

@@ -4,7 +4,7 @@ import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation }
 import { Projection } from './projection.ts';
 import { BuildingIndex, fitRoadsToBuildings, RoadClearance } from './spatial.ts';
 import { stitchRoads } from './stitch.ts';
-import { areaKind, LEFT_HAND_TRAFFIC, roadInfo } from './tags.ts';
+import { areaKind, LEFT_HAND_TRAFFIC, roadInfo, sidewalkWidth } from './tags.ts';
 import type { Building, Chunk, LatLon, Place, Poi, Rect, Vec2, World } from './types.ts';
 import { AREA_ORDER, buildGraph, scatterInAreas } from './world.ts';
 
@@ -547,7 +547,7 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   fitRoadsToBuildings(roads, bindex);
   for (const r of roads) {
     if (!r.sidewalk || r.kind === 'primary' || r.bridge) continue;
-    const off = r.width / 2 + 2.6;
+    const off = r.width / 2 + sidewalkWidth(r.width) - 0.45; // tree pits at the back of the pavement
     let along = 7;
     const len = polylineLength(r.points);
     let segStart = 0;

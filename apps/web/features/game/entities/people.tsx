@@ -5,6 +5,7 @@ import { Box3, Matrix4, Quaternion, Vector3, type Bone, type Object3D } from 'th
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BASE } from '@/lib/site';
+import { trackedGltf } from '../load-progress';
 
 /**
  * Realistic people: Mixamo characters converted by tools/models (Blender) into
@@ -17,6 +18,8 @@ export type HumanVariant = (typeof HUMAN_VARIANTS)[number];
 const HEIGHT = 1.76;
 
 let cache: Promise<Record<string, GLTF>> | null = null;
+/** Set once loading finished, so components mounted later render the real model on their first frame. */
+let loaded: Record<string, GLTF> | null = null;
 /** Load every variant once (shared geometry/materials; each person is a skeleton clone). */
 export function loadHumans(): Promise<Record<string, GLTF>> {
   cache ??= (async () => {
@@ -25,12 +28,13 @@ export function loadHumans(): Promise<Record<string, GLTF>> {
     await Promise.all(
       HUMAN_VARIANTS.map(async (v) => {
         try {
-          out[v] = await loader.loadAsync(`${BASE}/models/people/${v}.glb`);
+          out[v] = await trackedGltf(loader, `${BASE}/models/people/${v}.glb`);
         } catch {
           // Missing model: that variant just isn't used.
         }
       }),
     );
+    loaded = Object.keys(out).length ? out : null;
     return out;
   })();
   return cache;
@@ -38,7 +42,7 @@ export function loadHumans(): Promise<Record<string, GLTF>> {
 
 /** The loaded models, or null while loading (callers show the simple person meanwhile). */
 export function useHumans(): Record<string, GLTF> | null {
-  const [models, setModels] = useState<Record<string, GLTF> | null>(null);
+  const [models, setModels] = useState<Record<string, GLTF> | null>(() => loaded);
   useEffect(() => {
     let alive = true;
     loadHumans().then((m) => alive && setModels(Object.keys(m).length ? m : null));

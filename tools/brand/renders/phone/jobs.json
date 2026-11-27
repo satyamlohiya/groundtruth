@@ -1,0 +1,32 @@
+{
+  "model": "filipstrand/Z-Image-Turbo-mflux-4bit",
+  "steps": 8,
+  "size": 1024,
+  "jobs": [
+    {
+      "prompt": "modern minimalist app icon, a glossy silver and black camera lens with a blue glass reflection, on a dark charcoal to graphite gradient, sleek premium design like a current iOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 31,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/phone/camera.png"
+    },
+    {
+      "prompt": "modern minimalist app icon, a stack of two glossy photo cards showing a tiny sun over mountains, on a sky blue to deep indigo gradient, sleek premium design like a current iOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 32,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/phone/gallery.png"
+    },
+    {
+      "prompt": "modern minimalist app icon, a glossy white heart with a tiny camera shutter in its centre, on a warm amber to pink to purple gradient, sleek premium design like a current iOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 33,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/phone/feed.png"
+    },
+    {
+      "prompt": "modern minimalist app icon, a glossy folded paper map with a green park and a winding road, on a mint green to teal gradient, sleek premium design like a current iOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 34,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/phone/maps.png"
+    },
+    {
+      "prompt": "modern minimalist app icon, a glossy red location pin floating above a small round photo of a street, on an orange to crimson gradient, sleek premium design like a current iOS app icon, smooth vibrant gradient background, soft 3D depth with subtle glossy highlights and gentle shadows, one single bold centered symbol, very few shapes, lots of negative space, crisp clean edges, the background fills the whole square canvas edge to edge, no border, no frame, no rounded corners, no text, no letters, no watermark",
+      "seed": 35,
+      "out": "/Users/satyam/Code/betaversionio/map-game/tools/brand/renders/phone/nearby.png"
+    }
+  ]
+}

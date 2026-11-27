@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Home, MapIcon, Maximize, Pause, Play, Search, Video, Wand2 } from 'lucide-react';
+import { Home, MapIcon, Maximize, Pause, Play, Search, Smartphone, Video, Wand2 } from 'lucide-react';
 import { Badge } from '@groundtruth/ui/components/badge';
 import { Button } from '@groundtruth/ui/components/button';
 import {
@@ -26,10 +26,12 @@ import { Icon3D, type Icon3DName } from '@/components/icon-3d';
 import { onKeyPress, useIsTouch } from '../input';
 import { CAMERA_VIEW_LABELS, CAMERA_VIEWS, useGame, type TimeOfDay } from '../store';
 import { loadManifest, type LandmarkEntry } from '../scene/landmarks';
+import { CHARACTERS } from '../characters';
 import { CheatDialog } from './cheats';
 import { CityMap } from './city-map';
 import { Minimap } from './minimap';
 import { NearbyPhotos } from './photos';
+import { Phone } from './phone';
 import { PhotoOverlay } from './photo-overlay';
 import { goLandscape } from './rotate-prompt';
 import { StatusHud, StatusPanel } from './status';
@@ -48,6 +50,7 @@ const CONTROLS: [string[], string][] = [
   [['M'], 'City map'],
   [['N'], 'Day / dusk / night'],
   [['B'], 'Weather'],
+  [['T'], 'Phone (camera, feed, maps)'],
   [['I'], 'Photos of this place'],
   [['O'], 'Photo mode'],
   [['G'], 'Horn'],
@@ -78,12 +81,21 @@ const TIMES: { value: TimeOfDay; label: string; icon: Icon3DName }[] = [
 
 export const km = (m: number) => (m < 1000 ? `${m.toFixed(0)} m` : `${(m / 1000).toFixed(1)} km`);
 
-/** Frosted dark-grey panel used for every HUD block. */
-export function HudPanel({ className, children }: { className?: string; children: ReactNode }) {
+/** Frosted near-black panel used for every HUD block (`accent`: amber edge on the left). */
+export function HudPanel({
+  className,
+  children,
+  accent = false,
+}: {
+  className?: string;
+  children: ReactNode;
+  accent?: boolean;
+}) {
   return (
     <div
       className={cn(
-        'rounded-xl border border-white/10 bg-zinc-950/60 text-zinc-100 shadow-lg backdrop-blur-md',
+        'rounded-lg border border-white/10 bg-zinc-950/65 text-zinc-100 shadow-[0_8px_30px_rgba(0,0,0,0.35)] backdrop-blur-md',
+        accent && 'border-l-2 border-l-amber-400',
         className,
       )}
     >
@@ -131,7 +143,12 @@ export function Hud({
         const s = useGame.getState();
         // Photo mode has its own keys (P saves, Esc/O exits).
         if (s.photoMode) return;
-        if (code === 'KeyP' || code === 'Escape') {
+        if (code === 'Escape' && s.showPhone) {
+          s.set({ showPhone: false });
+        } else if (code === 'KeyT') {
+          if (!s.showPhone && document.pointerLockElement) document.exitPointerLock();
+          s.set({ showPhone: !s.showPhone, paused: false });
+        } else if (code === 'KeyP' || code === 'Escape') {
           if (document.pointerLockElement) document.exitPointerLock();
           s.set({ paused: !s.paused, showMap: false });
         } else if (code === 'KeyM') {
@@ -159,12 +176,13 @@ export function Hud({
   const place = world.place.names.slice(-2).reverse().join(', ') || name;
 
   return (
-    <div className="dark pointer-events-none absolute inset-0 z-10 text-zinc-100 select-none">
+    <div className="dark game-theme pointer-events-none absolute inset-0 z-10 text-zinc-100 select-none">
       {/* Top left: where am I */}
       <HudPanel
+        accent
         className={cn(
-          'absolute top-4 left-4 flex max-w-[60vw] items-center gap-3 py-2 pr-4 pl-2 short:top-2 short:left-2 short:gap-2 short:py-1 short:pr-3',
-          touch && 'max-w-[30vw]',
+          'absolute top-4 left-4 flex max-w-[min(60vw,420px)] items-center gap-3 py-2 pr-4 pl-2 short:top-2 short:left-2 short:gap-2 short:py-1 short:pr-3',
+          touch && 'max-w-[32vw]',
         )}
       >
         <Icon3D
@@ -172,10 +190,10 @@ export function Hud({
           className="size-10 shrink-0 short:size-7"
         />
         <div className="min-w-0">
-          <div className="truncate text-[11px] font-medium tracking-widest text-zinc-400 uppercase short:text-[9px]">
+          <div className="truncate text-[10px] font-bold tracking-[0.25em] text-amber-400 uppercase short:text-[8px]">
             {place}
           </div>
-          <div className="truncate text-xl font-bold tracking-tight sm:text-2xl short:text-sm sm:short:text-base">
+          <div className="truncate text-xl font-black tracking-tight uppercase italic sm:text-2xl short:text-sm sm:short:text-base">
             {hud.street || name}
           </div>
         </div>
@@ -183,20 +201,20 @@ export function Hud({
 
       {/* Top right: money + job */}
       <div className="absolute top-4 right-4 flex flex-col items-end gap-2 short:top-2 short:right-2 short:gap-1.5">
-        <HudPanel className="flex items-center gap-2 py-1.5 pr-4 pl-2 short:py-1 short:pr-3">
-          <Icon3D name="wallet" className="size-8 short:size-6" />
-          <span className="font-mono text-2xl font-bold tabular-nums sm:text-3xl short:text-lg sm:short:text-xl">
-            ${cash.toLocaleString()}
-          </span>
-        </HudPanel>
+        <Wallet cash={cash} />
         {mission && (
-          <HudPanel className="flex items-center gap-2.5 py-2 pr-3 pl-2 short:gap-2 short:py-1">
-            <Icon3D name="package" className="size-8 short:size-6" />
-            <div className="flex flex-col leading-tight">
-              <span className="text-xs text-zinc-400">Deliver</span>
-              <span className="text-sm font-semibold">{mission.label}</span>
+          <HudPanel
+            accent
+            className="flex max-w-[min(40vw,320px)] items-center gap-2.5 py-2 pr-3 pl-2 short:gap-2 short:py-1"
+          >
+            <Icon3D name="package" className="size-8 shrink-0 short:size-6" />
+            <div className="flex min-w-0 flex-col leading-tight">
+              <span className="text-[10px] font-bold tracking-[0.25em] text-amber-400 uppercase short:text-[8px]">
+                Deliver
+              </span>
+              <span className="truncate text-sm font-semibold short:text-xs">{mission.label}</span>
             </div>
-            <Badge variant="secondary" className="ml-1 font-mono tabular-nums">
+            <Badge className="ml-1 shrink-0 bg-amber-400 font-mono text-zinc-950 tabular-nums hover:bg-amber-400">
               {km(missionDist)}
             </Badge>
           </HudPanel>
@@ -209,6 +227,9 @@ export function Hud({
         <HudPanel className="flex gap-1 p-1">
           <HudButton label="City map" shortcut="M" onClick={() => set({ showMap: true })}>
             <MapIcon />
+          </HudButton>
+          <HudButton label="Phone" shortcut="T" onClick={() => set({ showPhone: !useGame.getState().showPhone })}>
+            <Smartphone />
           </HudButton>
           <HudButton
             label="Photos of this place"
@@ -234,13 +255,13 @@ export function Hud({
           )}
         </HudPanel>
         {viewToast && (
-          <HudPanel className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-zinc-200">
+          <HudPanel className="flex items-center gap-2 px-3 py-1 text-xs font-semibold tracking-wider text-amber-300 uppercase">
             <Video className="size-3.5" /> {viewToast}
           </HudPanel>
         )}
         {streaming > 0 && (
-          <HudPanel className="flex items-center gap-2 px-3 py-1 text-xs text-zinc-300">
-            <Spinner className="size-3" /> Loading map
+          <HudPanel className="flex items-center gap-2 px-2.5 py-0.5 text-[11px] text-zinc-300 short:text-[10px]">
+            <Spinner className="size-3 text-amber-400" /> Loading map
           </HudPanel>
         )}
       </div>
@@ -254,7 +275,7 @@ export function Hud({
         )}
       >
         <Minimap world={world} />
-        <div className="max-w-52 text-[10px] text-zinc-400 drop-shadow short:max-w-40 short:text-[8px]">
+        <div className="max-w-52 text-[10px] text-zinc-300/70 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)] short:max-w-32 short:text-[7px] short:leading-tight">
           © OpenStreetMap contributors · OpenFreeMap · © OpenMapTiles · © CARTO
           {process.env.NEXT_PUBLIC_MAPILLARY_TOKEN ? ' · Mapillary' : ''}
         </div>
@@ -262,38 +283,28 @@ export function Hud({
 
       {/* Bottom right: speed */}
       {(mode === 'car' || mode === 'heli') && (
-        <HudPanel
+        <div
           className={cn(
-            'absolute flex items-center gap-3 py-2 pr-5 pl-3',
+            'absolute',
             // Touch: buttons own the bottom right, so the speedo goes bottom centre.
-            touch
-              ? 'bottom-3 left-1/2 -translate-x-1/2 short:gap-2 short:py-1 short:pr-4 short:pl-2'
-              : 'right-5 bottom-5',
+            touch ? 'bottom-2 left-1/2 -translate-x-1/2' : 'right-5 bottom-5',
           )}
         >
-          <Icon3D name="speedometer" className="size-12 short:size-8" />
-          <div className="text-right">
-            <div className="font-mono text-5xl leading-none font-bold tabular-nums short:text-3xl">
-              {Math.round(hud.speed)}
-            </div>
-            <div className="text-xs font-semibold tracking-widest text-zinc-400">KM/H</div>
-          </div>
-          {mode === 'heli' && (
-            <div className="ml-2 border-l border-white/10 pl-4 text-right">
-              <div className="font-mono text-5xl leading-none font-bold tabular-nums short:text-3xl">
-                {Math.round(hud.altitude)}
-              </div>
-              <div className="text-xs font-semibold tracking-widest text-zinc-400">M ALT</div>
-            </div>
-          )}
-        </HudPanel>
+          <Speedometer speed={hud.speed} altitude={mode === 'heli' ? hud.altitude : null} />
+        </div>
       )}
 
       {/* Context prompt */}
       {prompt && (
-        <HudPanel className="absolute bottom-28 left-1/2 flex max-w-[50vw] -translate-x-1/2 items-center gap-2 px-4 py-2 text-sm font-medium short:bottom-24 short:py-1.5 short:text-xs">
+        <HudPanel
+          accent
+          className={cn(
+            'absolute left-1/2 flex max-w-[min(70vw,480px)] -translate-x-1/2 items-center gap-2.5 px-4 py-2 text-sm font-semibold short:py-1.5 short:text-xs',
+            touch ? 'bottom-36 short:bottom-[7.5rem]' : 'bottom-32 short:bottom-24',
+          )}
+        >
           {!touch && /^Press \w to /.test(prompt) && (
-            <Kbd>{/^Press (\w) to /.exec(prompt)![1]}</Kbd>
+            <Kbd className="bg-amber-400 font-bold text-zinc-950">{/^Press (\w) to /.exec(prompt)![1]}</Kbd>
           )}{' '}
           {prompt.replace(/^Press \w to /, '').replace(/^./, (c) => c.toUpperCase())}
         </HudPanel>
@@ -302,10 +313,12 @@ export function Hud({
       {/* Controls */}
       {showHelp && !touch && (
         // pointer-events-auto: the HUD layer ignores the mouse, but this list must take the wheel.
-        <HudPanel className="pointer-events-auto absolute top-24 bottom-[272px] left-4 hidden min-h-[120px] w-64 flex-col overflow-hidden text-xs md:flex">
-          <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2 font-semibold text-zinc-300">
-            <Icon3D name="keyboard" className="size-6" /> Controls
-            <span className="ml-auto text-[10px] font-normal text-zinc-500">H to hide</span>
+        <HudPanel className="pointer-events-auto absolute top-24 bottom-[272px] left-4 hidden min-h-[120px] w-60 flex-col overflow-hidden text-xs md:flex [@media(max-height:640px)]:hidden">
+          <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2 text-[10px] font-bold tracking-[0.25em] text-amber-400 uppercase">
+            <Icon3D name="keyboard" className="size-5" /> Controls
+            <span className="ml-auto font-normal tracking-normal text-zinc-500 normal-case">
+              <Kbd className="text-[10px]">H</Kbd> hide
+            </span>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-3 py-2 [scrollbar-color:rgba(255,255,255,0.25)_transparent]">
             {CONTROLS.map(([ks, label]) => (
@@ -324,6 +337,7 @@ export function Hud({
 
       <StatusHud panel={!touch} />
       <PhotoOverlay />
+      <Phone world={world} name={name} />
       <NearbyPhotos world={world} />
       <PauseMenu />
       <CheatDialog />
@@ -349,7 +363,7 @@ function HudButton({
         <Button
           size="icon"
           variant="ghost"
-          className="text-zinc-100 hover:bg-white/10 hover:text-white"
+          className="text-zinc-100 hover:bg-amber-400/15 hover:text-amber-300 short:size-8"
           onClick={onClick}
           aria-label={label}
         >
@@ -386,6 +400,108 @@ function SettingRow({
   );
 }
 
+function SectionLabel({ children }: { children: ReactNode }) {
+  return <Label className="text-[10px] font-bold tracking-[0.25em] text-zinc-400 uppercase">{children}</Label>;
+}
+
+function StatTile({ icon, value, label }: { icon: Icon3DName; value: string; label: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 short:p-2">
+      <Icon3D name={icon} className="size-9 shrink-0 short:size-7" />
+      <div className="min-w-0">
+        <div className="truncate font-mono text-xl font-bold text-amber-300 tabular-nums short:text-lg">{value}</div>
+        <div className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase">{label}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Cash, with a floating "+$N" when it goes up. */
+function Wallet({ cash }: { cash: number }) {
+  const prev = useRef(cash);
+  const [gain, setGain] = useState<{ n: number; key: number } | null>(null);
+  useEffect(() => {
+    const d = cash - prev.current;
+    prev.current = cash;
+    if (d <= 0) return;
+    setGain({ n: d, key: Date.now() });
+    const t = setTimeout(() => setGain(null), 1800);
+    return () => clearTimeout(t);
+  }, [cash]);
+  return (
+    <div className="relative">
+      <HudPanel className="flex items-center gap-2 py-1.5 pr-4 pl-2 short:py-1 short:pr-3">
+        <Icon3D name="wallet" className="size-8 short:size-6" />
+        <span className="font-mono text-2xl font-bold text-amber-300 tabular-nums sm:text-3xl short:text-lg sm:short:text-xl">
+          ${cash.toLocaleString()}
+        </span>
+      </HudPanel>
+      {gain && (
+        <span
+          key={gain.key}
+          className="absolute top-full right-2 mt-1 font-mono text-lg font-black text-emerald-400 [text-shadow:0_2px_6px_rgb(0_0_0/0.8)]"
+          style={{ animation: 'gt-cash 1.8s ease-out forwards' }}
+        >
+          +${gain.n.toLocaleString()}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Arc speedometer (and altitude in the helicopter). */
+function Speedometer({ speed, altitude }: { speed: number; altitude: number | null }) {
+  const max = altitude === null ? 200 : 300;
+  const f = Math.max(0, Math.min(1, speed / max));
+  // 240° arc, open at the bottom.
+  const r = 42;
+  const len = 2 * Math.PI * r * (240 / 360);
+  return (
+    <HudPanel className="flex items-center gap-1 p-1.5 pr-3 short:p-1 short:pr-2">
+      <div className="relative size-28 short:size-20">
+        <svg viewBox="0 0 100 100" className="size-full -rotate-[210deg]">
+          <circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            stroke="rgb(255 255 255 / 0.1)"
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={`${len} 999`}
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            stroke={f > 0.85 ? '#f87171' : '#fbbf24'}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={`${len * f} 999`}
+            className="transition-[stroke-dasharray] duration-150"
+            style={{ filter: 'drop-shadow(0 0 4px rgb(251 191 36 / 0.6))' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pt-1">
+          <div className="font-mono text-4xl leading-none font-black tabular-nums short:text-2xl">
+            {Math.round(speed)}
+          </div>
+          <div className="text-[10px] font-bold tracking-[0.2em] text-amber-400 short:text-[8px]">KM/H</div>
+        </div>
+      </div>
+      {altitude !== null && (
+        <div className="border-l border-white/10 pl-3 text-right short:pl-2">
+          <div className="font-mono text-3xl leading-none font-black tabular-nums short:text-xl">
+            {Math.round(altitude)}
+          </div>
+          <div className="text-[10px] font-bold tracking-[0.2em] text-amber-400 short:text-[8px]">M ALT</div>
+        </div>
+      )}
+    </HudPanel>
+  );
+}
+
 function PauseMenu() {
   const paused = useGame((s) => s.paused);
   const time = useGame((s) => s.time);
@@ -394,6 +510,7 @@ function PauseMenu() {
   const quality = useGame((s) => s.quality);
   const showHelp = useGame((s) => s.showHelp);
   const deliveries = useGame((s) => s.deliveries);
+  const character = useGame((s) => s.character);
   const cash = useGame((s) => s.cash);
   const weather = useGame((s) => s.weather);
   const muted = useGame((s) => s.muted);
@@ -401,30 +518,22 @@ function PauseMenu() {
   const set = useGame((s) => s.set);
   return (
     <Dialog open={paused} onOpenChange={(o) => set({ paused: o })}>
-      <DialogContent className="pointer-events-auto flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md sm:p-0">
-        <DialogHeader className="shrink-0 border-b px-6 pt-6 pb-4">
-          <DialogTitle>Paused</DialogTitle>
-          <DialogDescription>Take a breather. The city will wait.</DialogDescription>
+      <DialogContent className="game-theme pointer-events-auto flex max-h-[min(90dvh,860px)] flex-col gap-0 overflow-hidden border-white/10 bg-zinc-950/95 p-0 backdrop-blur-xl sm:max-w-lg sm:p-0 short:max-h-[96dvh] short:sm:max-w-2xl">
+        <DialogHeader className="relative shrink-0 overflow-hidden border-b border-white/10 px-6 pt-5 pb-4 text-left short:px-4 short:pt-3 short:pb-2">
+          <div className="absolute inset-y-0 left-0 w-1 bg-amber-400" />
+          <div className="text-[10px] font-bold tracking-[0.35em] text-amber-400 uppercase">Game menu</div>
+          <DialogTitle className="text-4xl font-black tracking-tight uppercase italic short:text-2xl">
+            Paused
+          </DialogTitle>
+          <DialogDescription className="short:hidden">Take a breather. The city will wait.</DialogDescription>
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
+        <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-4 overflow-y-auto px-6 py-4 short:grid-cols-2 short:gap-3 short:px-4 short:py-3 [&>*]:min-w-0">
           <div className="grid grid-cols-2 gap-2">
-            <div className="flex items-center gap-3 rounded-lg border p-3">
-              <Icon3D name="package" className="size-9" />
-              <div>
-                <div className="text-xl font-bold tabular-nums">{deliveries}</div>
-                <div className="text-xs text-muted-foreground">Deliveries</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 rounded-lg border p-3">
-              <Icon3D name="coins" className="size-9" />
-              <div>
-                <div className="text-xl font-bold tabular-nums">${cash.toLocaleString()}</div>
-                <div className="text-xs text-muted-foreground">Earned</div>
-              </div>
-            </div>
+            <StatTile icon="package" value={deliveries.toLocaleString()} label="Deliveries" />
+            <StatTile icon="coins" value={`$${cash.toLocaleString()}`} label="Earned" />
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Time of day</Label>
+            <SectionLabel>Time of day</SectionLabel>
             <ToggleGroup
               type="single"
               variant="outline"
@@ -440,7 +549,23 @@ function PauseMenu() {
             </ToggleGroup>
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Weather</Label>
+            <SectionLabel>Character</SectionLabel>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              className="grid w-full grid-cols-3"
+              value={character}
+              onValueChange={(v) => v && set({ character: v })}
+            >
+              {CHARACTERS.map((c) => (
+                <ToggleGroupItem key={c.id} value={c.id}>
+                  {c.name}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+          <div className="flex flex-col gap-2">
+            <SectionLabel>Weather</SectionLabel>
             <ToggleGroup
               type="single"
               variant="outline"
@@ -456,10 +581,11 @@ function PauseMenu() {
             </ToggleGroup>
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Graphics</Label>
+            <SectionLabel>Graphics</SectionLabel>
             <ToggleGroup
               type="single"
               variant="outline"
+              className="w-full"
               value={quality}
               onValueChange={(v) => v && set({ quality: v as typeof quality })}
             >
@@ -475,7 +601,7 @@ function PauseMenu() {
               graphics card.
             </p>
           </div>
-          <div className="flex flex-col gap-3 rounded-lg border p-3">
+          <div className="flex flex-col gap-3 rounded-lg border border-white/10 bg-white/[0.02] p-3 short:row-span-2">
             <SettingRow
               label="Delivery jobs"
               hint="Off: just explore the city"
@@ -507,17 +633,20 @@ function PauseMenu() {
               onChange={(v) => set({ showHelp: v })}
             />
           </div>
-          <Button variant="outline" onClick={() => set({ paused: false, showCheats: true })}>
+          <Button variant="outline" className="border-dashed" onClick={() => set({ paused: false, showCheats: true })}>
             <Wand2 /> Cheats
           </Button>
           <Teleport />
         </div>
-        <div className="flex shrink-0 gap-2 border-t px-6 py-4">
-          <Button className="flex-1" onClick={() => set({ paused: false })}>
-            <Play /> Resume
+        <div className="flex shrink-0 flex-wrap gap-2 border-t border-white/10 px-6 py-4 short:px-4 short:py-2.5">
+          <Button
+            className="min-w-32 flex-1 bg-gradient-to-b from-amber-300 to-amber-500 font-black tracking-wider text-zinc-950 uppercase italic shadow-[0_8px_30px_-8px_rgba(245,184,46,0.8)] hover:from-amber-200 hover:to-amber-400"
+            onClick={() => set({ paused: false })}
+          >
+            <Play className="fill-current" /> Resume
           </Button>
           <Button variant="outline" onClick={() => set({ paused: false, photoMode: true })}>
-            <Icon3D name="camera" className="size-4" /> Photo mode
+            <Icon3D name="camera" className="size-4" /> <span className="max-sm:hidden">Photo mode</span>
           </Button>
           <Credits />
           <Button variant="outline" size="icon" asChild aria-label="Back to the map picker">
@@ -744,6 +873,42 @@ const PROP_CREDITS = [
     licence: 'CC BY 4.0',
     url: 'https://sketchfab.com/3d-models/standard-bus-stop-32cc4c5f6aa147acabdb173e2d2373fa',
   },
+  {
+    title: 'Classic Bicycle | LowPoly | Game ready',
+    author: 'by__Rx',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/classic-bicycle-lowpoly-game-ready-da6507928c0c4a5c8776008cdb9f747e',
+  },
+  {
+    title: 'Vespa px125',
+    author: 'alban',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/vespa-px125-d8d0022e70d048b4a87f7248655f73bf',
+  },
+  {
+    title: 'BMW bike',
+    author: 'Aferar',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/bmw-bike-65ab5d6881b3480d996d0ec71af5038f',
+  },
+  {
+    title: 'Garden Urn',
+    author: 'Lyskilde',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/garden-urn-c0c7f5fa24704a23b0f3cbdd689b8176',
+  },
+  {
+    title: 'Memorial of President T. Masaryk - Brno',
+    author: '3dhdscan',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/memorial-of-president-t-masaryk-brno-79db408340924199963082f569cbe65a',
+  },
+  {
+    title: 'The Old Fountain (Free)',
+    author: 'Shaddy',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/the-old-fountain-free-dd7909ffc4a84a45b3111030c51e43c6',
+  },
 ];
 
 /** Landmark models (from public/landmarks/landmarks.json). */
@@ -792,7 +957,7 @@ function Credits() {
       <DialogTrigger asChild>
         <Button variant="outline">Credits</Button>
       </DialogTrigger>
-      <DialogContent className="pointer-events-auto max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="game-theme pointer-events-auto max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Credits</DialogTitle>
           <DialogDescription>Groundtruth is free and non-commercial. Thanks to:</DialogDescription>

@@ -16,7 +16,7 @@ import { Projection, type LatLon, type World } from '@groundtruth/osm';
 import { Icon3D } from '@/components/icon-3d';
 import { useGame } from '../store';
 
-interface Photo {
+export interface Photo {
   id: string;
   title: string;
   thumb: string;
@@ -29,7 +29,7 @@ interface Photo {
 const strip = (html: string) => html.replace(/<[^>]*>/g, '').trim();
 
 /** Photos taken near a point, from Wikimedia Commons (free, no key; CORS via origin=*). */
-async function commonsPhotos(at: LatLon, signal: AbortSignal): Promise<Photo[]> {
+export async function commonsPhotos(at: LatLon, signal: AbortSignal): Promise<Photo[]> {
   const url =
     'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*' +
     `&generator=geosearch&ggscoord=${at.lat.toFixed(6)}|${at.lon.toFixed(6)}&ggsradius=400&ggslimit=30&ggsnamespace=6` +

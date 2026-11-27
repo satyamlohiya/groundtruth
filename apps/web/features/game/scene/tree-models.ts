@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DoubleSide, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BASE } from '@/lib/site';
+import { trackedGltf } from '../load-progress';
 
 /**
  * Tree models: Sketchfab models converted by tools/models (Blender) into public/models/trees/*.glb,
@@ -21,6 +22,7 @@ export interface TreeModel {
 }
 
 let cache: Promise<Partial<Record<TreeSpecies, TreeModel[]>>> | null = null;
+let loaded: Partial<Record<TreeSpecies, TreeModel[]>> | null = null;
 
 /** Blended leaf textures sort badly and don't cast shadows: draw them as alpha-tested cut-outs instead. */
 function leafify(src: Material, addWind: (m: MeshStandardMaterial) => MeshStandardMaterial): Material {
@@ -42,7 +44,7 @@ export function loadTreeModels(addWind: (m: MeshStandardMaterial) => MeshStandar
       const loaded = await Promise.all(
         TREE_FILES[species].map(async (file): Promise<TreeModel | null> => {
           try {
-            const gltf = await loader.loadAsync(`${BASE}/models/trees/${file}.glb`);
+            const gltf = await trackedGltf(loader, `${BASE}/models/trees/${file}.glb`);
             gltf.scene.updateMatrixWorld(true);
             const parts: TreeModel['parts'] = [];
             gltf.scene.traverse((o) => {
@@ -61,6 +63,7 @@ export function loadTreeModels(addWind: (m: MeshStandardMaterial) => MeshStandar
       const ok = loaded.filter((m): m is TreeModel => !!m);
       if (ok.length) out[species] = ok;
     }
+    loaded = out;
     return out;
   })();
   return cache;
@@ -68,7 +71,7 @@ export function loadTreeModels(addWind: (m: MeshStandardMaterial) => MeshStandar
 
 /** Loaded tree models per species, or null while loading. */
 export function useTreeModels(addWind: (m: MeshStandardMaterial) => MeshStandardMaterial) {
-  const [models, setModels] = useState<Partial<Record<TreeSpecies, TreeModel[]>> | null>(null);
+  const [models, setModels] = useState<Partial<Record<TreeSpecies, TreeModel[]>> | null>(() => loaded);
   useEffect(() => {
     let alive = true;
     loadTreeModels(addWind).then((m) => alive && setModels(m));

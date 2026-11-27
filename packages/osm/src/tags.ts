@@ -150,6 +150,13 @@ interface RoadSpec {
   sidewalk: boolean;
 }
 
+/**
+ * Sidewalk width (each side) for a carriageway `width` m wide: narrow residential streets get
+ * narrow pavements (1.5 m), big roads up to 2.4 m. Scaled to the road so the street reads as a
+ * road with pavements, not a plaza with a lane in it.
+ */
+export const sidewalkWidth = (width: number) => Math.min(2.4, Math.max(1.5, width * 0.22));
+
 const ROADS: Record<string, RoadSpec> = {
   motorway: { kind: 'motorway', width: 14, lanes: 4, speedKmh: 100, drivable: true, sidewalk: false },
   motorway_link: { kind: 'motorway', width: 7, lanes: 1, speedKmh: 60, drivable: true, sidewalk: false },

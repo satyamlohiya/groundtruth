@@ -9,6 +9,7 @@ import {
   type IUniform,
 } from 'three';
 import { BASE } from '@/lib/site';
+import { trackedPromise } from '../load-progress';
 
 /**
  * Surface textures generated with the local Z-Image Turbo model (tools/textures, `pnpm textures`),
@@ -129,12 +130,15 @@ export function loadSurfaceTextures(): Promise<void> {
     canvas.height = N;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const load = (src: string) =>
-      new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = src;
-      });
+      trackedPromise(
+        src,
+        new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = src;
+        }),
+      );
     await Promise.all(
       TEX_KEYS.map(async (key, layer) => {
         const m = meta.textures.find((t) => t.key === key);

@@ -8,7 +8,7 @@ converted by Blender into small web-ready `.glb` files under `apps/web/public/mo
 |---|---|---|
 | `cars/` | Car bodies, about 4.4 m long, facing +x, ~25k triangles | `entities/car-models.tsx` |
 | `people/` | Mixamo characters with walk/run/idle clips | `entities/people.tsx` |
-| `props/` | `lamp`, `bench`, `bin`, `hydrant`, `shelter`, real size | `scene/prop-models.ts` → `scene/props.tsx` |
+| `props/` | `lamp`, `bench`, `bin`, `hydrant`, `shelter`, `bicycle`, `scooter`, `motorbike`, `planter`, `statue`, `fountain`, real size | `scene/prop-models.ts` → `scene/props.tsx` |
 | `trees/` | `broad-*`, `pine`, `palm`, unit height | `scene/tree-models.ts` → `scene/trees.tsx` |
 
 Every model has a fallback: if a file is missing or fails to load, the game draws its procedural
@@ -27,6 +27,11 @@ version (boxes and cylinders for props, leaf cards for trees, a simple body for 
 - **Street furniture**: each prop kind is drawn once per scene (instanced). The lamp gets a glowing
   lens under its head at night, and the point lights sit there too. Traffic lights stay procedural
   because their lamps change colour. Shelter colliders follow the model's size.
+- **Parked two-wheelers and planters**: rows of bicycles at the kerb, scooters / motorbikes parked
+  along it, flower urns on wide main-street sidewalks (`layout.ts`). Bikes are drawn within 80 m and
+  only when their model loaded (no procedural stand-in). Cars knock them over like other furniture.
+- **Statues and fountains**: one in the middle of each big enough plaza (≥ 300 m²) or park (≥ 2500 m²),
+  if the spot is clear of roads, buildings and trees; fountains need ≥ 1500 m². They're solid for cars.
 - **Trees (level of detail)**: trees within `NEAR` (160 m) of the player use the 3D models; farther
   trees use the cheap leaf-card trees. The split is redone every 10 m the player moves. Leaves are
   drawn as alpha-tested cut-outs (sorted correctly, leaf-shaped shadows), keep the wind sway and get
@@ -51,8 +56,8 @@ version (boxes and cylinders for props, leaf cards for trees, a simple body for 
    python3 tools/models/sketchfab.py download assets/incoming/trees broad-maple=<uid>
    ```
 
-   The file name decides how it's used: props must be named after their kind (`lamp`, `bench`, `bin`,
-   `hydrant`, `shelter`); trees start with their species (`broad-…`, `pine…`, `palm…`); cars start
+   The file name decides how it's used: props must be named after their kind (see `PROP_KINDS` in
+   `prop-models.ts` and `PROPS` in `convert.py`); trees start with their species (`broad-…`, `pine…`, `palm…`); cars start
    with their class. Author and licence are saved in `sources.json` next to the file.
 
 3. **Convert it** with Blender (installed at `/Applications/Blender.app`):
@@ -84,6 +89,8 @@ Things the converter handles that tripped up real models:
 - **Shadow planes** baked under a model (materials named `*shadow*`) are removed before measuring.
 - **"Interior" materials** are only stripped when they're a small part of the car; some authors
   put the wheels and chassis under that name.
+- **Unwanted parts** of a prop (the fountain's underground well) are dropped by object name via
+  `PROP_DROP` in `convert.py`.
 - **Stray default objects** (`Cube`, `Plane`, `Icosphere` with few faces) are dropped.
 
 **Check orientation before shipping.** Render a quick preview in Blender (a red marker on +x =
@@ -98,7 +105,8 @@ All from Sketchfab under CC BY 4.0 unless noted (full list with links in `CREDIT
   ambulance (source unknown, see CREDITS.md), plus Milano '95, Lasley '67, Fiat Punto GT, Kiri '86,
   BMW E30, Canyon '75 taxi, Libeccio '91, Chevrolet C10 pickup.
 - **Street furniture**: street light pole, classic park bench, blue city trash can, fire hydrant,
-  standard bus stop.
+  standard bus stop, classic bicycle, Vespa PX125, BMW vintage motorbike, garden urn.
+- **Squares and parks**: T. G. Masaryk memorial bust (Brno scan), old stone fountain.
 - **Trees**: broadleaf, oak, game-ready pine, realistic palm.
 - **People**: Adobe Mixamo characters.
 

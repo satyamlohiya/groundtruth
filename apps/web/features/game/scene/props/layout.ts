@@ -1,5 +1,4 @@
-import { BuildingIndex, closestOnSegment, COVERAGE_CELL, hash01, polylineLength, sampleAt, type Road, type Vec2, type World } from '@groundtruth/osm';
-import { SIDEWALK } from '../geometry';
+import { area, BuildingIndex, centroid, closestOnSegment, COVERAGE_CELL, hash01, pointInRing, polylineLength, sampleAt, sidewalkWidth, type Road, type Vec2, type World } from '@groundtruth/osm';
 import type { Signals } from '../../signals';
 import { signFace } from './sign-faces';
 
@@ -31,6 +30,14 @@ export interface PropLayout {
   bollards: Placement[];
   shelters: Placement[];
   signs: SignPlacement[];
+  /** Parked two-wheelers on the sidewalk (long side along local x). */
+  bicycles: Placement[];
+  scooters: Placement[];
+  motorbikes: Placement[];
+  planters: Placement[];
+  /** Centrepieces of squares and parks. */
+  statues: Placement[];
+  fountains: Placement[];
   /** Crosswalk stripes and stop lines: flat quads as 4 corners each. */
   markings: [Vec2, Vec2, Vec2, Vec2][];
 }
@@ -56,7 +63,7 @@ class RoadIndex {
             const k = `${x},${z}`;
             let list = this.grid.get(k);
             if (!list) this.grid.set(k, (list = []));
-            list.push({ a, b, hw, oneway: r.oneway });
+            list.push({ a, b, hw, sw: sidewalkWidth(r.width), oneway: r.oneway });
           }
         }
       }
@@ -97,6 +104,8 @@ interface Seg {
   a: Vec2;
   b: Vec2;
   hw: number;
+  /** Sidewalk width. */
+  sw: number;
   oneway: boolean;
 }
 
@@ -136,7 +145,23 @@ const right = (d: Vec2): Vec2 => [-d[1], d[0]];
 const yawOf = (v: Vec2) => Math.atan2(-v[1], v[0]);
 
 export function layoutProps(world: World, signals: Signals): PropLayout {
-  const out: PropLayout = { lamps: [], signals: [], benches: [], bins: [], hydrants: [], bollards: [], shelters: [], signs: [], markings: [] };
+  const out: PropLayout = {
+    lamps: [],
+    signals: [],
+    benches: [],
+    bins: [],
+    hydrants: [],
+    bollards: [],
+    shelters: [],
+    signs: [],
+    bicycles: [],
+    scooters: [],
+    motorbikes: [],
+    planters: [],
+    statues: [],
+    fountains: [],
+    markings: [],
+  };
   const buildings = new BuildingIndex(world.buildings);
   const roadIndex = new RoadIndex(world.roads);
   const ext = world.extent;
@@ -232,7 +257,7 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
         break;
       }
       case 'bench': {
-        const p = kerb(SIDEWALK - 0.55);
+        const p = kerb(Math.max(1.1, seg.sw - 0.55));
         if (!free(p, 2.5)) break;
         out.benches.push({ p, yaw: towardRoad });
         take(p);
@@ -267,6 +292,7 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     const len = polylineLength(r.points);
     if (len < 15) continue;
     const hw = r.width / 2;
+    const sw = sidewalkWidth(r.width);
     const major = r.kind === 'primary' || r.kind === 'secondary' || r.kind === 'trunk';
     const seed = Math.abs(r.id) % 100000;
 
@@ -305,9 +331,34 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
         }
       } else if (h < 0.22) {
         // Benches back onto the building side, facing the road.
-        const c = at(d, sd, hw + SIDEWALK - 0.55);
+        const c = at(d, sd, hw + Math.max(1.1, sw - 0.55));
         if (!nearJunction(c.p, 8) && free(c.p, 3) && !buildings.contains([c.p[0] + c.n[0] * sd * 0.8, c.p[1] + c.n[1] * sd * 0.8])) {
           out.benches.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) });
+          take(c.p);
+        }
+      } else if (h < 0.26 && sw >= 2) {
+        // A row of 2-4 bicycles at the kerb, front wheels toward the road (as at a rack).
+        const n = 2 + Math.floor(hash01(seed * 31 + i, 7) * 3);
+        for (let b = 0; b < n; b++) {
+          const c = at(d + b * 0.75, sd, hw + 1.05);
+          if (nearJunction(c.p, 8) || !free(c.p, 0.6)) break;
+          out.bicycles.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) + (hash01(seed + i * 7 + b, 8) - 0.5) * 0.15 });
+          take(c.p);
+        }
+      } else if (h < 0.3 && sw >= 2) {
+        // A scooter or motorbike parked along the kerb, slightly angled.
+        const c = at(d, sd, hw + 0.8);
+        if (!nearJunction(c.p, 8) && free(c.p, 2)) {
+          const back = hash01(seed * 31 + i, 9) < 0.5;
+          const yaw = yawOf(back ? [-c.dir[0], -c.dir[1]] : c.dir) + 0.35 * sd * (back ? -1 : 1);
+          (hash01(seed * 31 + i, 10) < 0.6 ? out.scooters : out.motorbikes).push({ p: c.p, yaw });
+          take(c.p);
+        }
+      } else if (h < 0.32 && major && sw >= 2.5) {
+        // Flower urns on wide sidewalks of main streets, against the building side.
+        const c = at(d, sd, hw + sw - 0.6);
+        if (!nearJunction(c.p, 8) && free(c.p, 2)) {
+          out.planters.push({ p: c.p, yaw: yawOf(c.dir) });
           take(c.p);
         }
       }
@@ -317,12 +368,47 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     if (major) {
       for (let d = 40 + hash01(seed, 9) * 120; d < len - 20; d += 220 + hash01(seed, 10) * 80) {
         const sd = side;
-        const c = at(d, sd, hw + SIDEWALK - 0.9);
+        const c = at(d, sd, hw + Math.max(1.3, sw - 0.9));
         if (nearJunction(c.p, 15) || !free(c.p, 5)) continue;
         // Shelter needs room behind it.
         if (buildings.contains([c.p[0] + c.n[0] * sd * 1, c.p[1] + c.n[1] * sd * 1])) continue;
         out.shelters.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) });
         take(c.p);
+      }
+    }
+  }
+
+  /* ---- Squares and parks: a fountain or a statue in the middle ---- */
+  const trees = new PointGrid(10);
+  for (const t of world.trees) trees.add(t);
+  // There's one statue model: keep them far apart so the same bust doesn't repeat on every square.
+  const monuments = new PointGrid(60);
+  for (const a of world.areas) {
+    if (a.kind !== 'plaza' && a.kind !== 'park') continue;
+    const size = area(a.outer);
+    if (size < (a.kind === 'plaza' ? 300 : 2500)) continue;
+    const c = centroid(a.outer);
+    if (!pointInRing(c, a.outer) || a.holes.some((h) => pointInRing(c, h))) continue;
+    // Fountains (5.6 m across) need a big enough open space; otherwise a statue.
+    const fountain = size > 1500 && hash01(a.id, 11) < 0.55;
+    const r = fountain ? 3.3 : 1;
+    // Ring of points around it: all inside the area, off roads and out of buildings.
+    const ring = Array.from({ length: 8 }, (_, k): Vec2 => [c[0] + Math.cos((k * Math.PI) / 4) * r, c[1] + Math.sin((k * Math.PI) / 4) * r]);
+    if (!free(c, r + 1) || trees.anyWithin(c, r + 1.5, true) || monuments.anyWithin(c, fountain ? 150 : 250, true)) continue;
+    if (ring.some((p) => !pointInRing(p, a.outer) || buildings.contains(p) || roadIndex.onRoad(p, 0.5))) continue;
+    // Random facing (deterministic per area).
+    (fountain ? out.fountains : out.statues).push({ p: c, yaw: hash01(a.id, 12) * Math.PI * 2 });
+    take(c);
+    monuments.add(c);
+    // A pair of flower urns flanking a statue.
+    if (!fountain && size > 800) {
+      const yaw = hash01(a.id, 12) * Math.PI * 2;
+      for (const sd of [-1, 1]) {
+        const p: Vec2 = [c[0] - Math.sin(yaw) * 2.2 * sd, c[1] - Math.cos(yaw) * 2.2 * sd];
+        if (pointInRing(p, a.outer) && free(p, 1)) {
+          out.planters.push({ p, yaw });
+          take(p);
+        }
       }
     }
   }

@@ -146,7 +146,7 @@ export function TouchControls({ prompt }: { prompt: string | null }) {
         >
           <div
             ref={knob}
-            className="absolute top-1/2 left-1/2 size-14 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/40 bg-zinc-100/70 shadow-lg short:size-12"
+            className="absolute top-1/2 left-1/2 size-14 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/80 bg-amber-400/70 shadow-[0_0_20px_rgba(251,191,36,0.5)] short:size-12"
           />
         </div>
       </div>
@@ -237,10 +237,10 @@ function TouchButton({
       type="button"
       aria-label={label}
       className={cn(
-        'flex touch-none flex-col items-center justify-center gap-0.5 rounded-full border border-white/20 bg-zinc-950/55 text-zinc-100 shadow-lg backdrop-blur-md transition-transform select-none active:scale-90 active:bg-zinc-100/30',
+        'flex touch-none flex-col items-center justify-center gap-0.5 rounded-full border border-white/20 bg-zinc-950/55 text-zinc-100 shadow-lg backdrop-blur-md transition-transform select-none active:scale-90 active:border-amber-400 active:bg-amber-400/25 active:text-amber-200',
         big ? 'size-20 short:size-[72px]' : small ? 'size-12' : 'size-16 short:size-14',
         wide && 'h-12 w-auto max-w-[40vw] flex-row gap-2 rounded-full px-4',
-        highlight && 'animate-pulse border-white/50 bg-zinc-100/20',
+        highlight && 'animate-pulse border-amber-400/80 bg-amber-400/20 text-amber-200',
       )}
       onPointerDown={(e) => {
         e.stopPropagation();

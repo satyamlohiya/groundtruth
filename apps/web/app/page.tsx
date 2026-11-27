@@ -1,5 +1,5 @@
-import { LocationPicker } from '@/features/picker/location-picker';
+import { LobbyClient } from './lobby-client';
 
 export default function HomePage() {
-  return <LocationPicker />;
+  return <LobbyClient />;
 }

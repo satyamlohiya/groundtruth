@@ -60,7 +60,7 @@ export function CityMap({ world }: { world: World }) {
       : 'Explore';
   return (
     <Dialog open={open} onOpenChange={(o) => set({ showMap: o })}>
-      <DialogContent className="pointer-events-auto flex h-[80vh] max-w-[min(1100px,95vw)] flex-col gap-3 p-3 sm:max-w-[min(1100px,95vw)]">
+      <DialogContent className="game-theme pointer-events-auto flex h-[80vh] max-w-[min(1100px,95vw)] flex-col gap-3 p-3 sm:max-w-[min(1100px,95vw)]">
         <DialogHeader className="flex-row items-center gap-2 px-2 pt-1 pr-10">
           <Icon3D name="world-map" className="size-8" />
           <div className="min-w-0 flex-1">
@@ -78,7 +78,7 @@ export function CityMap({ world }: { world: World }) {
           <Map center={[me.lon, me.lat]} zoom={15.2}>
             <ClickToWaypoint proj={proj} />
             {routeLngLat && routeLngLat.length > 1 && (
-              <MapRoute id="gps-route" coordinates={routeLngLat} color="#f4f4f5" width={5} opacity={0.9} />
+              <MapRoute id="gps-route" coordinates={routeLngLat} color="#fbbf24" width={5} opacity={0.95} />
             )}
             <MapMarker longitude={me.lon} latitude={me.lat}>
               <MarkerContent>

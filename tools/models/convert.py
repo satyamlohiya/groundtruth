@@ -459,6 +459,21 @@ PROPS = {
     "hydrant": (0.8, 2500, False, None),
     # The wall-mass rule leaves this one backwards (its kerb bollards weigh more): turn it round.
     "shelter": (2.7, 6000, True, "mid-x", 180),
+    # Parked two-wheelers: "long+x" lays the long side (wheel to wheel) along X.
+    "bicycle": (1.05, 4000, False, "long+x"),
+    "scooter": (1.15, 5000, False, "long+x"),
+    "motorbike": (1.1, 6000, False, "long+x"),
+    # Squares and parks.
+    "statue": (2.8, 8000, False, None),
+    "fountain": (3.0, 8000, False, None),
+    "planter": (1.4, 3000, False, None),
+}
+
+
+# Parts of a prop model to drop before measuring (object names containing these words).
+PROP_DROP = {
+    # The fountain comes with an underground well chamber and a 9 m paved disc around it.
+    "fountain": ("well_building", "well_door", "well_step", "groundplate"),
 }
 
 
@@ -472,6 +487,8 @@ def convert_prop(path):
     height, max_tris, long_z, facing, *extra = PROPS[name]
     reset()
     import_any(unzip_if_needed(path))
+    for o in [o for o in meshes() if any(w in o.name.lower() for w in PROP_DROP.get(name, ()))]:
+        bpy.data.objects.remove(o, do_unlink=True)
     join_all_meshes()
     o = meshes()[0]
     me = o.data
@@ -491,6 +508,8 @@ def convert_prop(path):
     lo, hi = bb(pts())
     # Long side along game z (= Blender -Y): turn 90 degrees when it runs along X.
     if long_z and (hi.x - lo.x) > (hi.y - lo.y):
+        transform(mathutils.Matrix.Rotation(math.pi / 2, 4, "Z"))
+    if facing == "long+x" and (hi.y - lo.y) > (hi.x - lo.x):
         transform(mathutils.Matrix.Rotation(math.pi / 2, 4, "Z"))
     ps = pts()
     lo, hi = bb(ps)

@@ -14,6 +14,8 @@ export const photo = {
   capture: null as null | (() => void),
   /** Scripted camera (tools/capture): when set in photo mode, the camera sits here looking at `look`. */
   pose: null as null | { pos: [number, number, number]; look: [number, number, number] },
+  /** The game's WebGL canvas (the in-game phone camera reads frames from it). */
+  canvas: null as HTMLCanvasElement | null,
 };
 
 // Dev only: lets tools/capture drive photo mode (camera poses, time of day) for screenshots / video.
@@ -36,6 +38,7 @@ export function PhotoMode() {
   }, [gl, scene, camera]);
 
   useEffect(() => {
+    photo.canvas = gl.domElement;
     photo.capture = () => {
       // Render now and read the canvas in the same task (no preserveDrawingBuffer needed).
       gl.render(scene, camera);
@@ -50,6 +53,7 @@ export function PhotoMode() {
     };
     return () => {
       photo.capture = null;
+      photo.canvas = null;
     };
   }, [gl, scene, camera]);
 

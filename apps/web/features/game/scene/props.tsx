@@ -1,7 +1,7 @@
 'use client';
 
 import { prof } from '../prof';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, TrimeshCollider } from '@react-three/rapier';
 import { mergedColliders } from './colliders';
@@ -34,6 +34,12 @@ import { layoutProps, type Placement, type SignPlacement } from './props/layout'
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
 import { usePropModels, type PropKind, type PropModel } from './prop-models';
+import { applyKnock, falling, isKnocked, knock, knockState, KNOCK, type KnockKind } from './props/knock';
+import { PROP_GROUPS } from '../groups';
+import { CAR } from '../entities/models';
+import { damageCar } from '../wanted';
+import { gameAudio } from '../audio';
+import { useGame } from '../store';
 
 /* ------------------------------------------------------------------ */
 /* Shared geometries / materials                                       */
@@ -120,6 +126,35 @@ const SHELTER: Part[] = [
   { geometry: cyl(0.25, 0.25, 0.04, 16), material: stopSign, at: [0.85, 2.75, 2.4], rot: [0, 0, Math.PI / 2] },
 ];
 
+/* ---- Squares and parks (simple stand-ins while the models load or if they're missing) ---- */
+
+const stone = new MeshStandardMaterial({ color: '#a9a49a', roughness: 0.85 });
+const bronze = new MeshStandardMaterial({ color: '#4d5f55', roughness: 0.45, metalness: 0.6 });
+const water = new MeshStandardMaterial({ color: '#4f7c8a', roughness: 0.05, metalness: 0.2 });
+const flowers = new MeshStandardMaterial({ color: '#6b4a8c', roughness: 0.9 });
+
+const STATUE: Part[] = [
+  { geometry: box(1, 1.1, 1), material: stone, at: [0, 0.55, 0], shadow: true },
+  { geometry: box(0.8, 0.9, 0.5), material: bronze, at: [0, 1.55, 0], shadow: true },
+  { geometry: new SphereGeometry(0.3, 12, 8), material: bronze, at: [0, 2.3, 0], shadow: true },
+];
+
+const FOUNTAIN: Part[] = [
+  { geometry: cyl(2.8, 2.8, 0.6, 16), material: stone, at: [0, 0.3, 0], shadow: true },
+  { geometry: cyl(2.55, 2.55, 0.05, 16), material: water, at: [0, 0.55, 0] },
+  { geometry: cyl(0.25, 0.35, 2.2, 10), material: stone, at: [0, 1.4, 0], shadow: true },
+  { geometry: cyl(0.9, 0.5, 0.25, 12), material: stone, at: [0, 1.5, 0], shadow: true },
+];
+
+const PLANTER: Part[] = [
+  { geometry: box(0.6, 0.8, 0.6), material: stone, at: [0, 0.4, 0], shadow: true },
+  { geometry: cyl(0.4, 0.25, 0.45, 12), material: stone, at: [0, 1.02, 0], shadow: true },
+  { geometry: new SphereGeometry(0.36, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), material: flowers, at: [0, 1.2, 0] },
+];
+
+/** Parked two-wheelers are small: drawn only this close, and not at all without their models. */
+const BIKE_DRAW_DISTANCE = 80;
+
 /* ---- Real traffic signs (Mapillary): a pole plus a drawn plate per sign type ---- */
 
 const SIGN_POLE: Part[] = [{ geometry: cyl(0.035, 0.035, 2.7), material: metal, at: [0, 1.35, 0], shadow: true }];
@@ -193,7 +228,9 @@ const v = new Vector3();
 function propMatrix(pl: Placement, part: Part, out: Matrix4) {
   out.compose(v.set(pl.p[0], groundY(pl.p[0], pl.p[1]), pl.p[1]), q.setFromEuler(e.set(0, pl.yaw, 0)), one);
   local.compose(v.set(...part.at), q.setFromEuler(e.set(...(part.rot ?? [0, 0, 0]))), one);
-  return out.multiply(local);
+  out.multiply(local);
+  applyKnock(pl, groundY(pl.p[0], pl.p[1]), out);
+  return out;
 }
 
 /** One InstancedMesh per part of a prop kind. */
@@ -237,20 +274,21 @@ const PROP_REFRESH_MOVE = 12;
 function PartInstances({ part, items, from, to }: { part: Part; items: Placement[]; from: number; to: number }) {
   const ref = useRef<InstancedMesh>(null);
   const matrices = useMemo(() => items.map((pl) => propMatrix(pl, part, new Matrix4())), [items, part]);
-  const last = useRef({ x: Infinity, z: Infinity });
+  const last = useRef({ x: Infinity, z: Infinity, knocks: knockState.version });
   const refresh = (force: boolean) => {
     const mesh = ref.current;
     if (!mesh) return;
     const f = runtime.focus;
-    if (!force && Math.hypot(f.x - last.current.x, f.z - last.current.z) < PROP_REFRESH_MOVE) return;
-    last.current = { x: f.x, z: f.z };
+    const knocked = knockState.version !== last.current.knocks || falling();
+    if (!force && !knocked && Math.hypot(f.x - last.current.x, f.z - last.current.z) < PROP_REFRESH_MOVE) return;
+    last.current = { x: f.x, z: f.z, knocks: knockState.version };
     const lo2 = from * from;
     const hi2 = to * to;
     let k = 0;
     for (let i = 0; i < items.length; i++) {
       const p = items[i]!.p;
       const d2 = (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2;
-      if (d2 >= lo2 && d2 < hi2) mesh.setMatrixAt(k++, matrices[i]!);
+      if (d2 >= lo2 && d2 < hi2) mesh.setMatrixAt(k++, isKnocked(items[i]!) ? propMatrix(items[i]!, part, m4) : matrices[i]!);
     }
     mesh.count = k;
     mesh.instanceMatrix.needsUpdate = true;
@@ -266,6 +304,8 @@ function PartInstances({ part, items, from, to }: { part: Part; items: Placement
 /* ------------------------------------------------------------------ */
 
 const ON = { red: new Color('#ff2a14').multiplyScalar(2.2), amber: new Color('#ffad00').multiplyScalar(2.2), green: new Color('#1dff6a').multiplyScalar(2) };
+const inv = new Quaternion();
+const rel = new Vector3();
 const OFF = { red: new Color('#2a0b08'), amber: new Color('#2a1d05'), green: new Color('#062a12') };
 const LAMP_LIGHTS = 6;
 
@@ -285,23 +325,68 @@ export function StreetProps({ world }: { world: World }) {
       bin: modelParts(get('bin'), BIN),
       hydrant: modelParts(get('hydrant'), HYDRANT),
       shelter: modelParts(get('shelter'), SHELTER),
+      bicycle: modelParts(get('bicycle'), []),
+      scooter: modelParts(get('scooter'), []),
+      motorbike: modelParts(get('motorbike'), []),
+      planter: modelParts(get('planter'), PLANTER),
+      statue: modelParts(get('statue'), STATUE),
+      fountain: modelParts(get('fountain'), FOUNTAIN),
       shelterHalf: get('shelter') ? { x: get('shelter')!.size.x * 0.45, y: get('shelter')!.size.y / 2, z: get('shelter')!.size.z * 0.48 } : { x: 0.75, y: 1.3, z: 1.75 },
     };
   }, [models]);
-  const propColliders = useMemo(
+  // Bumped when something is knocked over, so its collider goes too.
+  const [knockVersion, setKnockVersion] = useState(0);
+  const propColliders = useMemo(() => {
+    const up = (list: Placement[]) => list.filter((l) => !isKnocked(l));
+    void knockVersion;
+    return mergedColliders(
+      [
+        ...up(layout.lamps).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.13, h: 7 })),
+        ...up(layout.signals).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.12, h: 4.2 })),
+        ...up(layout.hydrants).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.2, h: 0.8 })),
+        ...up(layout.bollards).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.1, h: 0.96 })),
+        ...up(layout.bins).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.25, h: 0.9 })),
+        ...up(layout.signs).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.05, h: 2.7 })),
+        ...up(layout.bicycles).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.3, h: 1 })),
+        ...up(layout.scooters).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.4, h: 1.1 })),
+        ...up(layout.motorbikes).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.45, h: 1.1 })),
+        ...up(layout.planters).map((l) => ({ x: l.p[0], z: l.p[1], r: 0.4, h: 1.4 })),
+      ],
+      layout.shelters.map((l) => ({ x: l.p[0], z: l.p[1], hx: sets.shelterHalf.x, hy: sets.shelterHalf.y, hz: sets.shelterHalf.z, yaw: l.yaw })),
+    );
+  }, [layout, sets, knockVersion]);
+  // Breakable props in an 8 m grid, for the car hit test.
+  const breakables = useMemo(() => {
+    const grid = new Map<string, { pl: Placement; kind: KnockKind }[]>();
+    const add = (kind: KnockKind, list: Placement[]) => {
+      for (const pl of list) {
+        const key = `${Math.floor(pl.p[0] / 8)},${Math.floor(pl.p[1] / 8)}`;
+        let cell = grid.get(key);
+        if (!cell) grid.set(key, (cell = []));
+        cell.push({ pl, kind });
+      }
+    };
+    add('lamp', layout.lamps);
+    add('signal', layout.signals);
+    add('sign', layout.signs);
+    add('bollard', layout.bollards);
+    add('hydrant', layout.hydrants);
+    add('bin', layout.bins);
+    add('bench', layout.benches);
+    add('bicycle', layout.bicycles);
+    add('scooter', layout.scooters);
+    add('motorbike', layout.motorbikes);
+    add('planter', layout.planters);
+    return grid;
+  }, [layout]);
+  // Statues and fountains are solid for cars too (not breakable).
+  const monumentColliders = useMemo(
     () =>
-      mergedColliders(
-        [
-          ...layout.lamps.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.13, h: 7 })),
-          ...layout.signals.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.12, h: 4.2 })),
-          ...layout.hydrants.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.2, h: 0.8 })),
-          ...layout.bollards.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.1, h: 0.96 })),
-          ...layout.bins.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.25, h: 0.9 })),
-          ...layout.signs.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.05, h: 2.7 })),
-        ],
-        layout.shelters.map((l) => ({ x: l.p[0], z: l.p[1], hx: sets.shelterHalf.x, hy: sets.shelterHalf.y, hz: sets.shelterHalf.z, yaw: l.yaw })),
-      ),
-    [layout, sets],
+      mergedColliders([
+        ...layout.statues.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.7, h: 2.8 })),
+        ...layout.fountains.map((l) => ({ x: l.p[0], z: l.p[1], r: 2.8, h: 0.9 })),
+      ]),
+    [layout],
   );
   const markings = useMemo(() => markingGeometry(layout.markings), [layout]);
   const lampRef = useRef<InstancedMesh>(null);
@@ -320,27 +405,33 @@ export function StreetProps({ world }: { world: World }) {
   const lampGeo = useMemo(() => new SphereGeometry(0.1, 8, 6), []);
 
   useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') Object.assign((window as unknown as { __game: object }).__game, { props: layout, knocks: knockState });
+  }, [layout]);
+  useEffect(() => {
     setSignals(signals);
     return () => setSignals(null);
   }, [signals]);
   useEffect(() => () => markings.dispose(), [markings]);
 
   // Signal lamps: 3 per head (red, amber, green from the top), positions fixed, colours live.
-  useLayoutEffect(() => {
+  const placeSignalLamps = (initial: boolean) => {
     const mesh = lampRef.current;
     if (!mesh) return;
     const part: Part = { geometry: lampGeo, material: signalLamp, at: [0, 0, 0] };
     layout.signals.forEach((h, i) => {
+      if (!initial && !isKnocked(h)) return;
       [0.33, 0, -0.33].forEach((dy, k) => {
         part.at = [0.29, 3.62 + dy, 0];
         mesh.setMatrixAt(i * 3 + k, propMatrix(h, part, m4));
-        mesh.setColorAt(i * 3 + k, OFF.red);
+        if (initial) mesh.setColorAt(i * 3 + k, OFF.red);
       });
     });
     mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (initial && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [layout, lampGeo]);
+  };
+  useLayoutEffect(() => placeSignalLamps(true), [layout, lampGeo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lampKnocks = useRef(knockState.version);
 
   useFrame((_, dt) => {
     // Night: lamp heads and bollard bands glow; a few real lights follow the player.
@@ -352,15 +443,53 @@ export function StreetProps({ world }: { world: World }) {
     const mesh = lampRef.current;
     if (mesh && layout.signals.length) {
       const t = signalClock();
+      if (lampKnocks.current !== knockState.version || falling()) {
+        lampKnocks.current = knockState.version;
+        placeSignalLamps(false);
+      }
       layout.signals.forEach((h, i) => {
         const j = signals.junctions[h.junction]!;
-        const state = lightAt(j, h.group, t);
+        // A knocked-over signal is dead.
+        const state = isKnocked(h) ? 'off' : lightAt(j, h.group, t);
         mesh.setColorAt(i * 3, state === 'red' ? ON.red : OFF.red);
         mesh.setColorAt(i * 3 + 1, state === 'amber' ? ON.amber : OFF.amber);
         mesh.setColorAt(i * 3 + 2, state === 'green' ? ON.green : OFF.green);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+
+    // Cars knock street furniture over.
+    const before = knockState.version;
+    for (const [id, veh] of runtime.vehicles) {
+      const lv = veh.body.linvel();
+      const sp = Math.hypot(lv.x, lv.z);
+      if (sp < 1.2) continue;
+      const t = veh.body.translation();
+      const r = veh.body.rotation();
+      inv.set(r.x, r.y, r.z, r.w).invert();
+      const cx = Math.floor(t.x / 8);
+      const cz = Math.floor(t.z / 8);
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        for (let gz = cz - 1; gz <= cz + 1; gz++) {
+          const cell = breakables.get(`${gx},${gz}`);
+          if (!cell) continue;
+          for (const { pl, kind } of cell) {
+            const k = KNOCK[kind];
+            rel.set(pl.p[0] - t.x, groundY(pl.p[0], pl.p[1]) + 0.5 - t.y, pl.p[1] - t.z).applyQuaternion(inv);
+            if (Math.abs(rel.x) > CAR.halfLength + k.r || Math.abs(rel.z) > CAR.halfWidth + k.r || Math.abs(rel.y) > 2) continue;
+            if (isKnocked(pl)) continue;
+            knock(pl, k.tall, lv.x, lv.z);
+            const keep = 1 - k.slow * Math.min(1, 14 / Math.max(sp, 1));
+            veh.body.setLinvel({ x: lv.x * keep, y: lv.y, z: lv.z * keep }, true);
+            const s = useGame.getState();
+            const mine = s.mode === 'car' && s.vehicleId === id;
+            if (k.damage && sp > 6) damageCar(id, k.damage);
+            if (mine) gameAudio.thump(k.thump);
+          }
+        }
+      }
+    }
+    if (knockState.version !== before) setKnockVersion(knockState.version);
 
     lastPick.current += dt;
     if (lastPick.current > 0.3) {
@@ -393,6 +522,12 @@ export function StreetProps({ world }: { world: World }) {
       <PropSet parts={BOLLARD} items={layout.bollards} />
       <LodPropSet key={`shelter-${sets.shelter.length}`} model={sets.shelter} simple={SHELTER} items={layout.shelters} />
       <RealSigns signs={layout.signs} />
+      <PropSet key={`bicycle-${sets.bicycle.length}`} parts={sets.bicycle} items={layout.bicycles} to={BIKE_DRAW_DISTANCE} />
+      <PropSet key={`scooter-${sets.scooter.length}`} parts={sets.scooter} items={layout.scooters} to={BIKE_DRAW_DISTANCE} />
+      <PropSet key={`motorbike-${sets.motorbike.length}`} parts={sets.motorbike} items={layout.motorbikes} to={BIKE_DRAW_DISTANCE} />
+      <LodPropSet key={`planter-${sets.planter.length}`} model={sets.planter} simple={PLANTER} items={layout.planters} />
+      <PropSet key={`statue-${sets.statue.length}`} parts={sets.statue} items={layout.statues} />
+      <PropSet key={`fountain-${sets.fountain.length}`} parts={sets.fountain} items={layout.fountains} />
       {layout.signals.length > 0 && <instancedMesh ref={lampRef} args={[lampGeo, signalLamp, layout.signals.length * 3]} />}
       {Array.from({ length: LAMP_LIGHTS }, (_, i) => (
         <pointLight key={i} ref={(l) => void (lights.current[i] = l)} color="#ffd29a" distance={30} decay={2} intensity={0} visible={false} />
@@ -401,7 +536,13 @@ export function StreetProps({ world }: { world: World }) {
       {/* Posts, hydrants, bins, shelters are solid: one merged collider (not one object each). */}
       {propColliders && (
         <RigidBody type="fixed" colliders={false}>
-          <TrimeshCollider args={[propColliders.vertices, propColliders.indices]} />
+          {/* People bump into them; cars don't (they knock them over, see knock.ts). */}
+          <TrimeshCollider key={knockVersion} args={[propColliders.vertices, propColliders.indices]} collisionGroups={PROP_GROUPS} />
+        </RigidBody>
+      )}
+      {monumentColliders && (
+        <RigidBody type="fixed" colliders={false}>
+          <TrimeshCollider key={`${layout.statues.length}-${layout.fountains.length}`} args={[monumentColliders.vertices, monumentColliders.indices]} />
         </RigidBody>
       )}
     </group>
