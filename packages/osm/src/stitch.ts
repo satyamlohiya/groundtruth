@@ -57,7 +57,8 @@ export function stitchRoads(roads: Road[], newId: () => number): void {
         seen.add(pair);
         const r1 = drivable[s1.road]!;
         const r2 = drivable[s2.road]!;
-        if (r1.bridge !== r2.bridge) continue;
+        // Roads on different levels (a flyover over a street, stacked bridges) only pass over each other.
+        if (!sameLevel(r1, r2)) continue;
         const hit = intersect(r1.points[s1.i]!, r1.points[s1.i + 1]!, r2.points[s2.i]!, r2.points[s2.i + 1]!);
         if (!hit) continue;
         // Skip crossings that are really the shared end vertex (already a junction by id).
@@ -79,6 +80,8 @@ export function stitchRoads(roads: Road[], newId: () => number): void {
         const a = o.points[s.i]!;
         const b = o.points[s.i + 1]!;
         const h = closest(p, a, b);
+        // A street ending under a flyover must not snap up onto it: across levels, only end to end.
+        if (!sameLevel(r, o) && !(s.i === 0 && h.t < 0.01) && !(s.i === o.points.length - 2 && h.t > 0.99)) continue;
         if (h.d < 3 && (!best || h.d < best.d)) best = { road: s.road, i: s.i, t: h.t, q: h.q, d: h.d };
       }
       if (!best) continue;
@@ -138,6 +141,10 @@ function sharedId(r1: Road, i1: number, t: number, r2: Road, i2: number, u: numb
   const n2 = u < 0.01 ? r2.nodes[i2] : u > 0.99 ? r2.nodes[i2 + 1] : undefined;
   if (n1 !== undefined && n1 === n2) return n1;
   return undefined;
+}
+
+function sameLevel(a: Road, b: Road) {
+  return a.bridge === b.bridge && (a.layer ?? 0) === (b.layer ?? 0);
 }
 
 function dist(a: Vec2, b: Vec2) {

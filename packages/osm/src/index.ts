@@ -8,6 +8,7 @@ export * from './world.ts';
 export * from './graph.ts';
 export * from './route.ts';
 export * from './stitch.ts';
+export * from './bridges.ts';
 export * from './tiles.ts';
 export * from './spatial.ts';
 export * from './landmarks.ts';

@@ -1,5 +1,5 @@
-import { area, BuildingIndex, centroid, closestOnSegment, COVERAGE_CELL, hash01, pointInRing, polylineLength, sampleAt, roadSidewalk, type Road, type Vec2, type World } from '@groundtruth/osm';
-import type { Signals } from '../../signals';
+import { area, BuildingIndex, centroid, closestOnSegment, COVERAGE_CELL, hash01, pointInRing, polylineLength, sampleAt, roadSidewalk, type Building, type Road, type Vec2, type World } from '@groundtruth/osm';
+import type { Junction } from '../../signals';
 import { signFace } from './sign-faces';
 
 /** A placed prop: position on the ground and yaw (local +x faces `yaw`, see VehicleSpawn.heading). */
@@ -144,7 +144,38 @@ class PointGrid {
 const right = (d: Vec2): Vec2 => [-d[1], d[0]];
 const yawOf = (v: Vec2) => Math.atan2(-v[1], v[0]);
 
-export function layoutProps(world: World, signals: Signals): PropLayout {
+/**
+ * What the layout reads from the world: plain data only, small enough to post to the worker (see
+ * tile-worker.ts) without copying whole buildings (tags, colours, roof data...).
+ */
+export interface LayoutInput {
+  buildings: Pick<Building, 'outer' | 'holes' | 'minHeight'>[];
+  roads: Road[];
+  areas: World['areas'];
+  trees: World['trees'];
+  extent: World['extent'];
+  place: Pick<World['place'], 'drivingSide' | 'countryCode'>;
+  /** Junction points (graph nodes with 3+ roads). */
+  junctionPts: Vec2[];
+  street?: World['street'];
+  streetCoverage?: World['streetCoverage'];
+}
+
+export function layoutInput(world: World): LayoutInput {
+  return {
+    buildings: world.buildings.map((b) => ({ outer: b.outer, holes: b.holes, minHeight: b.minHeight })),
+    roads: world.roads,
+    areas: world.areas,
+    trees: world.trees,
+    extent: world.extent,
+    place: { drivingSide: world.place.drivingSide, countryCode: world.place.countryCode },
+    junctionPts: world.graph.nodes.filter((n) => n.out.length >= 3).map((n) => n.p),
+    street: world.street,
+    streetCoverage: world.streetCoverage,
+  };
+}
+
+export function layoutProps(world: LayoutInput, signals: { junctions: Junction[] }): PropLayout {
   const out: PropLayout = {
     lamps: [],
     signals: [],
@@ -162,11 +193,11 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     fountains: [],
     markings: [],
   };
-  const buildings = new BuildingIndex(world.buildings);
+  const buildings = new BuildingIndex(world.buildings as Building[]);
   const roadIndex = new RoadIndex(world.roads);
   const ext = world.extent;
   const side = world.place.drivingSide === 'left' ? -1 : 1;
-  const junctionPts = world.graph.nodes.filter((n) => n.out.length >= 3).map((n) => n.p);
+  const junctionPts = world.junctionPts;
   // Grid lookups: with thousands of props and junctions, scanning every one per check was quadratic.
   const junctionGrid = new PointGrid(20);
   for (const j of junctionPts) junctionGrid.add(j);

@@ -1,5 +1,6 @@
 import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation } from './geom.ts';
 import { assemblePolygons } from './multipolygon.ts';
+import { elevateBridges } from './bridges.ts';
 import { Projection } from './projection.ts';
 import { areaKind, waterClass, buildingHeights, buildingKind, LEFT_HAND_TRAFFIC, parseColour, roadInfo } from './tags.ts';
 import type {
@@ -148,7 +149,7 @@ export function buildWorld(
     areas: areas.sort((a, b) => AREA_ORDER.indexOf(a.kind) - AREA_ORDER.indexOf(b.kind)),
     trees,
     streets: roads.filter((r) => r.name && r.kind !== 'path').map((r) => ({ name: r.name!, points: r.points })),
-    graph: buildGraph(roads),
+    graph: (elevateBridges(roads, () => syntheticNodeId--), buildGraph(roads)),
     source: 'overpass',
   };
 }
@@ -195,6 +196,7 @@ function addRoads(el: OsmWay, pts: Vec2[], tags: Record<string, string>, roads: 
       speed: info.speed,
       name: tags.name,
       bridge: !!tags.bridge && tags.bridge !== 'no',
+      layer: tags.layer !== undefined && Number.isFinite(Number(tags.layer)) ? Number(tags.layer) : undefined,
     });
   }
 }
@@ -336,7 +338,7 @@ export function buildGraph(roads: Road[]): RoadGraph {
     return i;
   };
   const edges: GraphEdge[] = [];
-  const addEdge = (from: number, to: number, points: Vec2[], r: Road): number => {
+  const addEdge = (from: number, to: number, points: Vec2[], r: Road, elev?: number[]): number => {
     const e: GraphEdge = {
       id: edges.length,
       from,
@@ -348,6 +350,7 @@ export function buildGraph(roads: Road[]): RoadGraph {
       width: r.width,
       roadId: r.id,
     };
+    if (elev) e.elev = elev;
     edges.push(e);
     nodes[from]!.out.push(e.id);
     return e.id;
@@ -361,9 +364,10 @@ export function buildGraph(roads: Road[]): RoadGraph {
       if (pts.length >= 2 && polylineLength(pts) > 0.5) {
         const a = nodeFor(r.nodes[start]!, r.points[start]!);
         const b = nodeFor(r.nodes[i]!, r.points[i]!);
-        const fwd = addEdge(a, b, pts, r);
+        const el = r.elev?.slice(start, i + 1);
+        const fwd = addEdge(a, b, pts, r, el);
         if (!r.oneway) {
-          const back = addEdge(b, a, pts.slice().reverse(), r);
+          const back = addEdge(b, a, pts.slice().reverse(), r, el?.slice().reverse());
           edges[fwd]!.reverse = back;
           edges[back]!.reverse = fwd;
         }

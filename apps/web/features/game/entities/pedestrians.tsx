@@ -72,7 +72,8 @@ export function Pedestrians({ world }: { world: World }) {
   const walkways = useMemo<Walkway[]>(
     () =>
       world.roads
-        .filter((r) => r.sidewalk || (r.kind === 'path' && r.width >= 1.5))
+        // Not on flyovers (people walk at ground level).
+        .filter((r) => !r.elev && (r.sidewalk || (r.kind === 'path' && r.width >= 1.5)))
         .map((r) => ({
           road: r,
           length: polylineLength(r.points),

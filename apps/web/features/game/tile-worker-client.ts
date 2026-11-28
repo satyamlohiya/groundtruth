@@ -1,6 +1,9 @@
 import { parseTile, Projection, type Chunk, type LatLon, type TileId } from '@groundtruth/osm';
+import { prof } from './prof';
 import type { HeightGrid } from './terrain';
 import { loadElevation } from './scene/terrain-data';
+import { layoutProps, type LayoutInput, type PropLayout } from './scene/props/layout';
+import type { Junction } from './signals';
 
 /**
  * Runs tile parsing / elevation in a Web Worker (one, so road junction ids stay consistent across
@@ -76,7 +79,7 @@ const projFor = (c: LatLon) => {
 /** Parse a vector tile into a chunk (in the worker; the buffer is transferred, don't reuse it). */
 export async function parseTileOffThread(tile: TileId, buf: ArrayBuffer, center: LatLon): Promise<Chunk> {
   const job = call<Chunk>({ kind: 'parse', tile, buf, center }, [buf]);
-  if (!job) return parseTile(tile, buf, projFor(center));
+  if (!job) return prof('parseTile', () => parseTile(tile, buf, projFor(center)));
   try {
     return await job;
   } catch (err) {
@@ -100,4 +103,17 @@ export async function loadElevationOffThread(tile: TileId, center: LatLon, signa
     }
   }
   return loadElevation(tile, projFor(center), signal);
+}
+
+/** Street furniture layout for the composed world (in the worker; on the main thread without one). */
+export async function layoutPropsOffThread(input: LayoutInput, junctions: Junction[]): Promise<PropLayout> {
+  const job = call<PropLayout>({ kind: 'layout', input, junctions });
+  if (job) {
+    try {
+      return await job;
+    } catch {
+      // Worker gone: do it here.
+    }
+  }
+  return prof('layoutProps', () => layoutProps(input, { junctions }));
 }

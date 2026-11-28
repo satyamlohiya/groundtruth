@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CAR_GROUPS } from '../groups';
 import {
@@ -15,7 +15,7 @@ import type {
   DynamicRayCastVehicleController,
   World as RapierWorld,
 } from '@dimforge/rapier3d-compat';
-import { Euler, Quaternion, type Group, type InstancedMesh, Matrix4, Vector3, Color } from 'three';
+import { Euler, Quaternion, type Group, type InstancedMesh, Matrix4, Vector3, Color, type Object3D } from 'three';
 import { axis, keys, onKeyPress } from '../input';
 import { runtime } from '../runtime';
 import { useGame, type VehicleSpawn } from '../store';
@@ -306,6 +306,7 @@ export function Vehicle({ spawn }: { spawn: VehicleSpawn }) {
 const PUFFS = 14;
 const m4 = new Matrix4();
 const pos = new Vector3();
+const firePos = new Vector3();
 const scl = new Vector3();
 const q0 = new Quaternion();
 const smokeCol = new Color();
@@ -326,7 +327,9 @@ export function DamageFx({ health, wrecked }: { health: number; wrecked: boolean
   const smoking = health < 50 || wrecked;
   const burning = (health < 20 && !wrecked) || wrecked;
   const flash = useRef(0);
-  const light = useRef<{ intensity: number } | null>(null);
+  // Where the fire light sits (the scene has one shared fire light, see runtime.fx: adding a light
+  // would change the light count and rebuild every shader).
+  const light = useRef<Object3D>(null);
   useEffect(() => {
     if (wrecked) flash.current = 1;
   }, [wrecked]);
@@ -358,7 +361,11 @@ export function DamageFx({ health, wrecked }: { health: number; wrecked: boolean
     }
     if (light.current) {
       flash.current = Math.max(0, flash.current - dt * 0.8);
-      light.current.intensity = flash.current * 400 + (burning ? 6 + Math.sin(t * 23) * 2 : 0);
+      const intensity = flash.current * 400 + (burning ? 6 + Math.sin(t * 23) * 2 : 0);
+      if (intensity > runtime.fx.intensity) {
+        light.current.getWorldPosition(firePos);
+        Object.assign(runtime.fx, { x: firePos.x, y: firePos.y, z: firePos.z, intensity });
+      }
     }
   });
 
@@ -387,13 +394,7 @@ export function DamageFx({ health, wrecked }: { health: number; wrecked: boolean
               depthWrite={false}
             />
           </instancedMesh>
-          <pointLight
-            ref={light as RefObject<never>}
-            position={[1.4, 1.2, 0]}
-            color="#ff8a33"
-            distance={14}
-            decay={2}
-          />
+          <object3D ref={light} position={[1.4, 1.2, 0]} />
         </>
       )}
     </>

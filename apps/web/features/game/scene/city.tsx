@@ -16,12 +16,14 @@ import { buildAreas, createGroundMaterial, isUrban } from './ground';
 import { createWaterMaterial, trackWater, WaterReflection } from './water-surface';
 import { createBuildingMaterial, createLodBuildingMaterial, createRoadMaterial } from './materials';
 import { ParkedCars } from './parked-cars';
+import { Flyovers } from './flyovers';
 import { StreetProps } from './props';
 import { Rooftops } from './rooftops';
 import { inZone, Landmarks, type HideZone } from './landmarks';
 import { NearbySigns } from './signs';
 import { buildingBase, drape, heightfieldFor, heightGridFor, relief, terrainGeometry } from './drape';
 import { Trees } from './trees';
+import { chunkMemo } from './chunk-memo';
 
 // Flat layers sit exactly on y=0 and don't write depth: drawn first, in this order, so
 // coplanar polygons never z-fight. Anything above ground is drawn after and covers them.
@@ -60,6 +62,8 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
   const details = useGame((s) => s.detailCells);
   const zones = useGame((s) => s.landmarkZones);
   const ground = useRef<Mesh>(null);
+  // Bridges raised into flyovers (drawn by <Flyovers>, left out of the chunks' flat roads).
+  const raised = useMemo(() => new Set(world.roads.filter((r) => r.elev).map((r) => r.id)), [world]);
   // Decided once from the first area: paving in cities, rough grass in the countryside.
   const urban = useMemo(() => isUrban(world), [world.center]); // eslint-disable-line react-hooks/exhaustive-deps
   const groundMat = useMemo(() => createGroundMaterial(urban ? 1 : 4, urban ? '#8c8880' : '#5f7a3e'), [urban]);
@@ -105,7 +109,7 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
         <planeGeometry args={[6000, 6000]} />
       </mesh>
       {shown.map((c) => (
-        <ChunkView key={c.key} chunk={c} mats={mats} terrainMat={terrainMat} details={details} center={world.center} zones={zones} />
+        <ChunkView key={c.key} chunk={c} mats={mats} terrainMat={terrainMat} details={details} center={world.center} zones={zones} raised={raisedOf(c, raised)} />
       ))}
       {details.map((d) => (
         <LandmarkCell key={d.key} cell={d} mats={mats} zones={zones} />
@@ -113,6 +117,7 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
       <WaterReflection />
       <StreetProps world={world} />
       <ParkedCars world={world} />
+      <Flyovers world={world} />
       <NearbySigns chunks={chunks} />
       <Landmarks world={world} />
       {/* A ground slab big enough for any drive (the map streams in on top of it). */}
@@ -122,6 +127,14 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
       </RigidBody>
     </group>
   );
+}
+
+/** Ids of a chunk's bridges that are raised, as a stable key ('' for none). */
+function raisedOf(chunk: Chunk, raised: ReadonlySet<number>): string {
+  if (!raised.size) return '';
+  const ids = new Set<number>();
+  for (const r of chunk.roads) if (r.bridge && raised.has(r.id)) ids.add(r.id);
+  return [...ids].sort((a, b) => a - b).join(',');
 }
 
 /** Cell size for splitting a chunk so three.js can frustum- and shadow-cull it piece by piece. */
@@ -162,6 +175,7 @@ const ChunkView = memo(function ChunkView({
   details,
   center,
   zones,
+  raised,
 }: {
   chunk: Chunk;
   mats: CityMaterials;
@@ -169,25 +183,36 @@ const ChunkView = memo(function ChunkView({
   details: DetailCell[];
   center: World['center'];
   zones: HideZone[];
+  raised: string;
 }) {
   // The chunk's height grid is registered before the chunk is added, so it's ready here.
   const grid = useMemo(() => heightGridFor(chunk.key), [chunk]);
   // Any relief at all: flat layers must follow the terrain, or it pokes up through roads and water.
   const hilly = useMemo(() => relief(grid) > 0.25, [grid]);
-  const roads = useMemo(() => {
-    // On hilly tiles the road lines get points every 16 m, so the ribbons follow the terrain without
-    // splitting triangles afterwards.
-    const r = prof('buildRoads', () => buildRoads(chunk.roads, hilly ? 16 : undefined));
-    return prof('drapeRoads', () => ({ under: drape(r.under, false, 0.06), over: drape(r.over, false, 0.09) }));
-  }, [chunk, hilly]);
-  const areas = useMemo(() => {
-    const a = prof('buildAreas', () => buildAreas(chunk.areas));
-    return prof('drapeAreas', () => ({ land: drape(a.land, hilly, 0.03), water: drape(a.water, hilly, 0.05) }));
-  }, [chunk, hilly]);
-  const terrain = useMemo(() => (grid ? prof('terrainGeometry', () => terrainGeometry(grid)) : null), [grid]);
-  const field = useMemo(() => (grid ? prof('heightfieldFor', () => heightfieldFor(chunk, grid)) : null), [chunk, grid]);
+  // All built once per tile and cached on it (see chunkMemo): shown again later, nothing is rebuilt.
+  const roads = useMemo(
+    () =>
+      chunkMemo(chunk, `roads:${hilly}:${raised}`, () => {
+        // On hilly tiles the road lines get points every 16 m, so the ribbons follow the terrain without
+        // splitting triangles afterwards. Flyovers are left out (drawn raised by <Flyovers>).
+        const skip = new Set(raised ? raised.split(',').map(Number) : []);
+        const r = prof('buildRoads', () => buildRoads(chunk.roads, hilly ? 16 : undefined, (road) => road.bridge && skip.has(road.id)));
+        return prof('drapeRoads', () => ({ under: drape(r.under, false, 0.06), over: drape(r.over, false, 0.09) }));
+      }),
+    [chunk, hilly, raised],
+  );
+  const areas = useMemo(
+    () =>
+      chunkMemo(chunk, `areas:${hilly}`, () => {
+        const a = prof('buildAreas', () => buildAreas(chunk.areas));
+        return prof('drapeAreas', () => ({ land: drape(a.land, hilly, 0.03), water: drape(a.water, hilly, 0.05) }));
+      }),
+    [chunk, hilly],
+  );
+  const terrain = useMemo(() => (grid ? chunkMemo(grid, 'terrain', () => prof('terrainGeometry', () => terrainGeometry(grid))) : null), [grid]);
+  const field = useMemo(() => (grid ? chunkMemo(grid, `field:${chunk.key}`, () => prof('heightfieldFor', () => heightfieldFor(chunk, grid))) : null), [chunk, grid]);
   useEffect(() => () => terrain?.dispose(), [terrain]);
-  const cells = useMemo(() => splitIntoCells(chunk), [chunk]);
+  const cells = useMemo(() => chunkMemo(chunk, 'cells', () => splitIntoCells(chunk)), [chunk]);
 
   useEffect(
     () => () => {
@@ -219,7 +244,7 @@ const ChunkView = memo(function ChunkView({
       <mesh geometry={roads.under} material={mats.road} renderOrder={ORDER.under} receiveShadow />
       <mesh geometry={roads.over} material={mats.road} renderOrder={ORDER.over} receiveShadow />
       {cells.map((c) => (
-        <CellView key={c.key} cell={c} mats={mats} detail={detailFor(details, c.key)} center={center} zones={zones} />
+        <CellView key={c.key} chunk={chunk} cell={c} mats={mats} detail={detailFor(details, c.key)} center={center} zones={zones} />
       ))}
     </group>
   );
@@ -291,12 +316,14 @@ function NearCell({ cellKey, distance, children }: { cellKey: string; distance: 
 }
 
 const CellView = memo(function CellView({
+  chunk,
   cell,
   mats,
   detail,
   center,
   zones,
 }: {
+  chunk: Chunk;
   cell: Cell;
   mats: CityMaterials;
   detail?: DetailCell;
@@ -341,13 +368,15 @@ const CellView = memo(function CellView({
   // Full detail (facades, roofs, colliders, rooftop clutter) only near the player; far away a cheap
   // block per building. Each is built only when needed.
   const near = useCellNear(cell.key);
+  // Cached on the tile per detail level and inputs, so switching near / far and back reuses them.
+  const sig = `${cell.key}:${photoColoured}:${detail?.key ?? ''}:${detail?.buildings.length ?? 0}:${zones.length}:${kept.length}`;
   const buildings = useMemo(
-    () => (near ? prof('buildBuildings', () => buildBuildings(kept, buildingBase, facadeColourOf)) : null),
-    [near, kept, photoColoured], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (near ? chunkMemo(chunk, `near:${sig}`, () => prof('buildBuildings', () => buildBuildings(kept, buildingBase, facadeColourOf))) : null),
+    [near, kept, photoColoured, chunk, sig], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const lod = useMemo(
-    () => (near ? null : prof('buildLodBuildings', () => buildLodBuildings(kept, buildingBase, facadeColourOf))),
-    [near, kept, photoColoured], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (near ? null : chunkMemo(chunk, `far:${sig}`, () => prof('buildLodBuildings', () => buildLodBuildings(kept, buildingBase, facadeColourOf)))),
+    [near, kept, photoColoured, chunk, sig], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => () => lod?.dispose(), [lod]);
   // Trees/Rooftops take a World; they only read trees/buildings.

@@ -27,12 +27,13 @@ import {
   type PointLight,
 } from 'three';
 import { hash01, type Vec2, type World } from '@groundtruth/osm';
-import { buildSignals, lightAt, setSignals, signalClock } from '../signals';
+import { buildSignals, lightAt, setSignals, signalClock, type Signals } from '../signals';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
 import { glowMaterial, radialGlow } from './glow';
 import { LampReflections } from './wet';
-import { layoutProps, type Placement, type SignPlacement } from './props/layout';
+import { layoutInput, type Placement, type PropLayout, type SignPlacement } from './props/layout';
+import { layoutPropsOffThread } from '../tile-worker-client';
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
 import { BIKE_VARIANTS, BIN_KINDS, bikeVariant, usePropModels, type PropKind, type PropModel } from './prop-models';
@@ -310,10 +311,38 @@ const inv = new Quaternion();
 const rel = new Vector3();
 const OFF = { red: new Color('#2a0b08'), amber: new Color('#2a1d05'), green: new Color('#062a12') };
 const LAMP_LIGHTS = 6;
+const EMPTY_LAYOUT: PropLayout = {
+  lamps: [],
+  signals: [],
+  benches: [],
+  bins: [],
+  hydrants: [],
+  bollards: [],
+  shelters: [],
+  signs: [],
+  bicycles: [],
+  scooters: [],
+  motorbikes: [],
+  planters: [],
+  statues: [],
+  fountains: [],
+  markings: [],
+};
 
 export function StreetProps({ world }: { world: World }) {
-  const signals = useMemo(() => prof('buildSignals', () => buildSignals(world)), [world]);
-  const layout = useMemo(() => prof('layoutProps', () => layoutProps(world, signals)), [world, signals]);
+  // Laid out in the worker (100-500 ms for a city, redone as tiles arrive); the previous layout stays
+  // up meanwhile. Signals and layout are kept as a pair (signal heads index the junctions).
+  const [{ layout, signals }, setLaid] = useState<{ layout: PropLayout; signals: Signals | null }>({ layout: EMPTY_LAYOUT, signals: null });
+  useEffect(() => {
+    let live = true;
+    const sig = prof('buildSignals', () => buildSignals(world));
+    void layoutPropsOffThread(layoutInput(world), sig.junctions).then((l) => {
+      if (live) setLaid({ layout: l, signals: sig });
+    });
+    return () => {
+      live = false;
+    };
+  }, [world]);
   const models = usePropModels();
   const sets = useMemo(() => {
     const get = (k: PropKind) => models?.[k];
@@ -417,6 +446,8 @@ export function StreetProps({ world }: { world: World }) {
   const markings = useMemo(() => markingGeometry(layout.markings), [layout]);
   const lampRef = useRef<InstancedMesh>(null);
   const lights = useRef<(PointLight | null)[]>([]);
+  const lightUsed = useRef<boolean[]>([]);
+  const fxLight = useRef<PointLight>(null);
   const lastPick = useRef(0);
   const lampHeads = useMemo(
     () =>
@@ -494,7 +525,7 @@ export function StreetProps({ world }: { world: World }) {
         placeSignalLamps(false);
       }
       layout.signals.forEach((h, i) => {
-        const j = signals.junctions[h.junction]!;
+        const j = signals!.junctions[h.junction]!;
         // A knocked-over signal is dead.
         const state = isKnocked(h) ? 'off' : lightAt(j, h.group, t);
         mesh.setColorAt(i * 3, state === 'red' ? ON.red : OFF.red);
@@ -575,11 +606,21 @@ export function StreetProps({ world }: { world: World }) {
       lights.current.forEach((l, k) => {
         if (!l) return;
         const n = nearest[k];
-        l.visible = night > 0.3 && !!n;
+        lightUsed.current[k] = !!n;
         if (n) l.position.copy(lampHeads[n.i]!);
       });
     }
-    for (const l of lights.current) if (l) l.intensity = night * 140;
+    // The lights stay in the scene (visible) day and night, just dark by day: toggling them would
+    // change the light count, and every shader in the city would have to be rebuilt (a long freeze).
+    lights.current.forEach((l, k) => {
+      if (l) l.intensity = night > 0.3 && lightUsed.current[k] ? night * 140 : 0;
+    });
+    // Burning cars borrow one shared fire light (see runtime.fx).
+    if (fxLight.current) {
+      fxLight.current.position.set(runtime.fx.x, runtime.fx.y, runtime.fx.z);
+      fxLight.current.intensity = runtime.fx.intensity;
+      runtime.fx.intensity = 0;
+    }
     // Wet ground reflects more of the light back up.
     pool.mat.opacity = night * (0.36 + 0.2 * sharedUniforms.uWet.value);
   });
@@ -615,8 +656,9 @@ export function StreetProps({ world }: { world: World }) {
       {lampHeads.length > 0 && <LampReflections heads={lampHeads} />}
       {lampHeads.length > 0 && <instancedMesh key={`pool-${lampHeads.length}`} ref={poolRef} args={[pool.geo, pool.mat, lampHeads.length]} renderOrder={-1} frustumCulled={false} />}
       {Array.from({ length: LAMP_LIGHTS }, (_, i) => (
-        <pointLight key={i} ref={(l) => void (lights.current[i] = l)} color="#ffd29a" distance={30} decay={2} intensity={0} visible={false} />
+        <pointLight key={i} ref={(l) => void (lights.current[i] = l)} color="#ffd29a" distance={30} decay={2} intensity={0} />
       ))}
+      <pointLight ref={fxLight} color="#ff8a33" distance={14} decay={2} intensity={0} />
 
       {/* Posts, hydrants, bins, shelters are solid: one merged collider (not one object each). */}
       {propColliders && (

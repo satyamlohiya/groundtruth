@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CuboidCollider, useBeforePhysicsStep, type RapierRigidBody } from '@react-three/rapier';
 import { Quaternion, Vector3, Euler, type Group } from 'three';
-import { mainNetwork, nearestEdge, nextEdge, sampleAt, type GraphEdge, type World } from '@groundtruth/osm';
+import { elevationAt, mainNetwork, nearestEdge, nextEdge, sampleAt, type GraphEdge, type World } from '@groundtruth/osm';
 import { runtime, type NpcCarState } from '../runtime';
 import { groundY } from '../terrain';
 import { edgeSignal, signalClock } from '../signals';
@@ -138,7 +138,7 @@ export function Traffic({ world }: { world: World }) {
     // Right of travel = (-dz, dx).
     const x = s.p[0] - s.dir[1] * n.lane;
     const z = s.p[1] + s.dir[0] * n.lane;
-    n.target.set(x, NPC_Y + groundY(x, z), z);
+    n.target.set(x, NPC_Y + groundY(x, z) + elevationAt(n.edge.points, n.edge.elev, n.along), z);
     n.targetHeading = Math.atan2(-s.dir[1], s.dir[0]);
     if (snap) {
       n.p.copy(n.target);

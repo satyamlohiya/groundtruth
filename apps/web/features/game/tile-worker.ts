@@ -1,17 +1,21 @@
 /// <reference lib="webworker" />
 /**
  * Map tile work off the main thread: parsing vector tiles into chunks (roads, buildings, areas,
- * trees...) and loading + smoothing elevation. The main thread only fetches and composes.
+ * trees...), loading + smoothing elevation, and laying out the street furniture of the composed
+ * world. The main thread only fetches, composes and builds meshes.
  */
 import { parseTile, Projection, setSyntheticIdBase, type LatLon, type TileId } from '@groundtruth/osm';
 import { loadElevation } from './scene/terrain-data';
+import { layoutProps, type LayoutInput } from './scene/props/layout';
+import type { Junction } from './signals';
 
 // Made-up ids from a range the main thread never reaches (see setSyntheticIdBase).
 setSyntheticIdBase(1_000_000_000);
 
 export type TileRequest =
   | { id: number; kind: 'parse'; tile: TileId; buf: ArrayBuffer; center: LatLon }
-  | { id: number; kind: 'elevation'; tile: TileId; center: LatLon };
+  | { id: number; kind: 'elevation'; tile: TileId; center: LatLon }
+  | { id: number; kind: 'layout'; input: LayoutInput; junctions: Junction[] };
 
 const projections = new Map<string, Projection>();
 const projFor = (c: LatLon) => {
@@ -25,7 +29,10 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 ctx.onmessage = async (e: MessageEvent<TileRequest>) => {
   const req = e.data;
   try {
-    if (req.kind === 'parse') {
+    if (req.kind === 'layout') {
+      // Street furniture for the whole loaded world: 100-500 ms, redone whenever a tile arrives.
+      ctx.postMessage({ id: req.id, ok: true, value: layoutProps(req.input, { junctions: req.junctions }) });
+    } else if (req.kind === 'parse') {
       ctx.postMessage({ id: req.id, ok: true, value: parseTile(req.tile, req.buf, projFor(req.center)) });
     } else {
       const grid = await loadElevation(req.tile, projFor(req.center));

@@ -43,8 +43,8 @@ import { WorldStreamer } from './streaming';
 import { LandmarkStreamer } from './landmarks-stream';
 import { useGame } from './store';
 
-function readParams() {
-  const p = new URLSearchParams(window.location.search);
+function readParams(search: string) {
+  const p = new URLSearchParams(search);
   const lat = Number(p.get('lat') ?? 51.5126);
   const lon = Number(p.get('lon') ?? -0.1337);
   // View distance: how far around the player the map is kept loaded.
@@ -53,8 +53,9 @@ function readParams() {
   return { lat, lon, r, name: p.get('name') ?? 'Somewhere', source };
 }
 
-export function Game() {
-  const params = useMemo(() => readParams(), []);
+export function Game({ search }: { search: string }) {
+  // Read once: a different place remounts the game (see play-client.tsx).
+  const params = useMemo(() => readParams(search), []); // eslint-disable-line react-hooks/exhaustive-deps
   const status = useGame((s) => s.status);
   const world = useGame((s) => s.world);
   const [spawn, setSpawn] = useState<Vec2 | null>(null);

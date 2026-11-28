@@ -20,7 +20,7 @@ import {
 import { prof } from './prof';
 import { relativeTo } from './scene/terrain-data';
 import { loadElevationOffThread, parseTileOffThread } from './tile-worker-client';
-import { setHeightGrid, type HeightGrid } from './terrain';
+import { heightGridFor, setHeightGrid, type HeightGrid } from './terrain';
 
 const CACHE = 'osm-data-v1';
 /** Free Mapillary client token: real street lights, benches, bins, signs from street-level photos. */
@@ -33,8 +33,14 @@ function sampleRaw(g: HeightGrid, x: number, z: number): number | undefined {
   const r = Math.round(((z - g.minZ) / (g.maxZ - g.minZ)) * (g.size - 1));
   return g.heights[r * g.size + c];
 }
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** Keep chunks this much further than the view distance before unloading (hysteresis). */
 const UNLOAD_MARGIN = 900;
+/**
+ * Tiles dropped behind you are kept (parsed, with their height grid and generated meshes, see
+ * chunkMemo) for this many tiles, so driving back doesn't download, parse and rebuild them again.
+ */
+const KEEP_UNLOADED = 24;
 /** Wait before retrying a tile that failed. */
 const RETRY_AFTER_MS = 8000;
 
@@ -72,6 +78,8 @@ export interface StreamStatus {
 export class WorldStreamer {
   readonly proj: Projection;
   private chunks = new Map<string, Chunk>();
+  /** Recently unloaded tiles, oldest first (see KEEP_UNLOADED). */
+  private unloaded = new Map<string, { chunk: Chunk; grid: HeightGrid | undefined }>();
   private pending = new Set<string>();
   private failedAt = new Map<string, number>();
   private place: Place | undefined;
@@ -105,7 +113,9 @@ export class WorldStreamer {
     const startTile = tilesFor(this.center, 1)[0];
     if (startTile) {
       const g = await loadElevationOffThread(startTile, this.center, this.abort.signal).catch(() => null);
-      this.elevationOrigin = g ? (sampleRaw(g, 0, 0) ?? 0) : 0;
+      // If it fails, the first height grid that does load sets the zero level instead (never 0: that
+      // would leave the map hundreds of metres up wherever the land isn't at sea level).
+      if (g) this.elevationOrigin = sampleRaw(g, 0, 0);
     }
     await this.ensure(0, 0, true, 150);
     this.place = await placeP;
@@ -120,6 +130,8 @@ export class WorldStreamer {
     for (const [key, c] of this.chunks) {
       if (rectDistance(c.rect, x, z) > this.radius + UNLOAD_MARGIN) {
         this.chunks.delete(key);
+        this.unloaded.set(key, { chunk: c, grid: heightGridFor(key) });
+        if (this.unloaded.size > KEEP_UNLOADED) this.unloaded.delete(this.unloaded.keys().next().value!);
         setHeightGrid(key, null);
         changed = true;
       }
@@ -134,12 +146,23 @@ export class WorldStreamer {
 
   private async ensure(x: number, z: number, initial: boolean, radius = this.radius) {
     const now = Date.now();
+    let restored = false;
     const todo = this.needed(x, z, radius).filter((t) => {
       const key = tileKey(t);
+      // Back to a tile we had: as it was (no download, parse or mesh building).
+      const kept = this.unloaded.get(key);
+      if (kept && !this.chunks.has(key)) {
+        this.unloaded.delete(key);
+        if (kept.grid) setHeightGrid(key, kept.grid);
+        this.chunks.set(key, kept.chunk);
+        restored = true;
+        return false;
+      }
       if (this.chunks.has(key) || this.pending.has(key)) return false;
       const failed = this.failedAt.get(key);
       return !failed || now - failed > RETRY_AFTER_MS;
     });
+    if (restored && !initial) this.scheduleCompose();
     if (todo.length === 0) return;
     const template = await tileTemplate();
     await Promise.all(
@@ -157,7 +180,8 @@ export class WorldStreamer {
           const grid = await elevation;
           if (grid) {
             // The first height loaded at the start point becomes y = 0 (the city sits around 0).
-            setHeightGrid(key, relativeTo(grid, this.elevationOrigin ?? 0));
+            this.elevationOrigin ??= sampleRaw(grid, clamp(0, grid.minX, grid.maxX), clamp(0, grid.minZ, grid.maxZ)) ?? 0;
+            setHeightGrid(key, relativeTo(grid, this.elevationOrigin));
           }
           // Parsed in the worker (the buffer is handed over to it).
           const chunk = await parseTileOffThread(t, buf, this.center);

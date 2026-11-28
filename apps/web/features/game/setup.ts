@@ -22,6 +22,9 @@ interface Spot {
   kerb: Vec2;
 }
 
+/** Cars you can take at the start: no vans or pickups (they still drive around in traffic). */
+const START_MODELS = CAR_MODELS.filter((m) => m !== 'van');
+
 /**
  * A parked car at `along` on an edge, pulled in to the kerb on the driving side. Tries tighter
  * offsets when buildings crowd the street (map widths are estimates). Undefined if nothing fits.
@@ -45,7 +48,7 @@ function parkingSpot(
     for (const k of [off + 2.4, off - 2.4]) {
       const kerb = at(k);
       if (!index.boxBlocked(kerb, heading, 0.5, 0.5, 0.3)) {
-        return { car: { p, heading, color: pick(CAR_COLORS), model: pick(CAR_MODELS) }, kerb };
+        return { car: { p, heading, color: pick(CAR_COLORS), model: pick(START_MODELS) }, kerb };
       }
     }
   }
@@ -65,7 +68,8 @@ export function setupWorld(
 } {
   const side = world.place.drivingSide === 'left' ? -1 : 1;
   const index = new BuildingIndex(world.buildings);
-  const edges = mainNetwork(world.graph).filter((e) => e.length > 20);
+  // Not on a flyover (you start at street level).
+  const edges = mainNetwork(world.graph).filter((e) => e.length > 20 && !e.elev);
   const byDistance = edges
     .map((e) => ({ e, d: Math.min(...e.points.map((p) => Math.hypot(p[0], p[1]))) }))
     .sort((a, b) => a.d - b.d);
@@ -114,7 +118,8 @@ export function setupWorld(
       !inZone(spot.car.p, grown) &&
       !vehicles.some((v) => Math.hypot(v.p[0] - spot.car.p[0], v.p[1] - spot.car.p[1]) < 7)
     ) {
-      vehicles.push(spot.car);
+      // No room right beside you: this nearest one is the red coupe instead.
+      vehicles.push(beside ? spot.car : { ...spot.car, color: '#c0392b', model: 'sport', file: 'sport-libeccio-91' });
       break;
     }
   }

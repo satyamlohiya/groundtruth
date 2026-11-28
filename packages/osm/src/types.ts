@@ -76,6 +76,13 @@ export interface Road {
   speed: number;
   name?: string;
   bridge: boolean;
+  /** OSM `layer` (stacking order of bridges / tunnels; 0 = ground). */
+  layer?: number;
+  /**
+   * Height (m) of the road surface above the ground at each point. Only set on elevated bridges
+   * (flyovers), by `elevateBridges` when the world is composed.
+   */
+  elev?: number[];
 }
 
 export type AreaKind =
@@ -132,6 +139,8 @@ export interface GraphEdge {
   roadId: number;
   /** Index of the edge going the opposite way, if the road is two-way. */
   reverse?: number;
+  /** Height above the ground (m) at each point, on flyovers (see Road.elev). */
+  elev?: number[];
 }
 
 export interface RoadGraph {

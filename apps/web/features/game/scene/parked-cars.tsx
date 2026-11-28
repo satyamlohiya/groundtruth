@@ -33,7 +33,9 @@ interface Spot {
   file: number; // index into FILES
 }
 
-const FILES = [...new Set(Object.entries(CAR_FILES).filter(([k]) => k !== 'police').flatMap(([, v]) => v))];
+// No vans / pickups parked at the kerb (they looked like a jeep waiting where you start); they still
+// drive around in traffic.
+const FILES = [...new Set(Object.entries(CAR_FILES).filter(([k]) => k !== 'police' && k !== 'van').flatMap(([, v]) => v))];
 /** The car class a model file belongs to (for the drivable car it becomes). */
 const classOf = (file: string) => (Object.entries(CAR_FILES).find(([k, v]) => k !== 'police' && v.includes(file))?.[0] ?? 'sedan') as CarModel;
 const spotKey = (p: Vec2) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;

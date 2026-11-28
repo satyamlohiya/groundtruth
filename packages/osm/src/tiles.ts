@@ -4,6 +4,7 @@ import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation }
 import { Projection } from './projection.ts';
 import { BuildingIndex, fitRoadsToBuildings, RoadClearance } from './spatial.ts';
 import { stitchRoads } from './stitch.ts';
+import { elevateBridges } from './bridges.ts';
 import { areaKind, LEFT_HAND_TRAFFIC, roadInfo, roadSidewalk, waterClass } from './tags.ts';
 import { fitRoadsToStreets } from './fit.ts';
 import type { Building, Chunk, LatLon, Place, Poi, Rect, Vec2, World } from './types.ts';
@@ -572,6 +573,7 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
             sidewalk: info.sidewalk,
             speed: info.speed,
             bridge: tags.bridge === 'yes',
+            layer: typeof p.layer === 'number' ? p.layer : undefined,
           });
         }
       }
@@ -647,6 +649,7 @@ export function composeWorld(chunks: Chunk[], center: LatLon, radius: number, pl
   }
   const roads = chunks.flatMap((c) => c.roads.map((r) => ({ ...r, points: r.points.slice(), nodes: r.nodes.slice() })));
   stitchRoads(roads, () => -synthetic++);
+  elevateBridges(roads, () => -synthetic++);
   return {
     center,
     radius,

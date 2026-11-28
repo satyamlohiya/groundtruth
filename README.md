@@ -23,6 +23,10 @@ Drive any real city in your browser. Pick a place on the map and it's turned int
 | On foot: Rue de la Chaussée-d'Antin, Paris (photo facades, enterable shops) | Place Saint-Germain-des-Prés, Paris |
 | ![Driving up Cleveland Street, London](docs/media/london-cleveland-street.jpg) | ![West 4th Street and 7th Avenue South, New York](docs/media/nyc-west-4th-street.jpg) |
 | Driving: Cleveland Street, London (left-hand traffic) | On foot: West 4th Street, Greenwich Village, New York |
+| ![Riding a scooter down West 42nd Street, New York](docs/media/nyc-42nd-street-bike.jpg) | ![Driving down Broadway past Times Square, New York](docs/media/nyc-broadway-times-square.jpg) |
+| Riding a scooter: West 42nd Street, New York | Driving: Broadway at Times Square, New York (shopfronts, fountain) |
+| ![Driving down West Flagler Street at night, Miami](docs/media/miami-flagler-street-night.jpg) | ![Business Bay at dusk with the Burj Khalifa, Dubai](docs/media/dubai-business-bay-dusk.jpg) |
+| Driving at night: West Flagler Street, Miami (street lamps, lit windows) | On foot at dusk: Business Bay and the Burj Khalifa, Dubai (crowds, boats) |
 
 ![Driving a delivery down Rue Saint-Lazare at dusk, Paris](docs/media/paris-saint-lazare-drive.jpg)
 

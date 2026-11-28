@@ -58,6 +58,8 @@ export const runtime = {
   vehicles: new Map<number, VehicleHandle>(),
   heli: null as HeliHandle | null,
   bikes: new Map<number, BikeHandle>(),
+  /** The one shared fire light (world position, intensity): the brightest burning car this frame claims it. */
+  fx: { x: 0, y: -100, z: 0, intensity: 0 },
   /** Parked cars near the player (static scenery until you get into one). */
   parked: [] as { key: string; p: [number, number]; yaw: number; file: string; color: string; model: import('./store').CarModel }[],
   npcs: new Map<number, NpcCarState>(),

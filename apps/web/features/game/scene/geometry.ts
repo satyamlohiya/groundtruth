@@ -529,15 +529,18 @@ export const SURFACE = { asphalt: 0, sidewalk: 1, path: 2, rail: 3, dirt: 4, pla
 /** "No junction nearby" value of the per-vertex `clear` distance. */
 const JUNCTION_CLEAR = 1e4;
 
-class Ribbons {
+export class Ribbons {
   pos: number[] = [];
   lane: number[] = [];
   /** Per vertex: distance (m) along the road to the nearest junction end (large if none). */
   clear: number[] = [];
   private fadeAt: (v: number) => number = () => JUNCTION_CLEAR;
 
-  /** `junctionEnds`: whether the start / end of the polyline is a junction. */
-  ribbon(points: Vec2[], halfWidth: number, code: number, endCaps: boolean, junctionEnds: [boolean, boolean] = [false, false]) {
+  /**
+   * `junctionEnds`: whether the start / end of the polyline is a junction. `elev`: height per point
+   * (flyover decks), else 0.
+   */
+  ribbon(points: Vec2[], halfWidth: number, code: number, endCaps: boolean, junctionEnds: [boolean, boolean] = [false, false], elev?: number[]) {
     const left = offsetPolyline(points, -halfWidth);
     const right = offsetPolyline(points, halfWidth);
     let total = 0;
@@ -552,8 +555,10 @@ class Ribbons {
       const r1 = right[i + 1]!;
       const v0 = along;
       const v1 = along + segLen;
-      this.tri(l0, r0, r1, [-halfWidth, v0], [halfWidth, v0], [halfWidth, v1], halfWidth, code);
-      this.tri(l0, r1, l1, [-halfWidth, v0], [halfWidth, v1], [-halfWidth, v1], halfWidth, code);
+      const y0 = elev?.[i] ?? 0;
+      const y1 = elev?.[i + 1] ?? 0;
+      this.tri(l0, r0, r1, [-halfWidth, v0], [halfWidth, v0], [halfWidth, v1], halfWidth, code, y0, y0, y1);
+      this.tri(l0, r1, l1, [-halfWidth, v0], [halfWidth, v1], [-halfWidth, v1], halfWidth, code, y0, y1, y1);
       along = v1;
     }
     if (endCaps) {
@@ -561,28 +566,28 @@ class Ribbons {
       const surface = code % 10;
       const cap = surface === SURFACE.asphalt ? code - surface + SURFACE.plain : code;
       this.fadeAt = () => 0;
-      this.disc(points[0]!, halfWidth, cap);
-      this.disc(points[points.length - 1]!, halfWidth, cap);
+      this.disc(points[0]!, halfWidth, cap, elev?.[0] ?? 0);
+      this.disc(points[points.length - 1]!, halfWidth, cap, elev?.[points.length - 1] ?? 0);
     }
   }
 
-  disc(c: Vec2, r: number, code: number) {
+  disc(c: Vec2, r: number, code: number, y = 0) {
     const n = 14;
     for (let i = 0; i < n; i++) {
       const a0 = (i / n) * Math.PI * 2;
       const a1 = ((i + 1) / n) * Math.PI * 2;
       const p0: Vec2 = [c[0] + Math.cos(a0) * r, c[1] + Math.sin(a0) * r];
       const p1: Vec2 = [c[0] + Math.cos(a1) * r, c[1] + Math.sin(a1) * r];
-      this.tri(c, p0, p1, [0, 0], [0, 0], [0, 0], r, code);
+      this.tri(c, p0, p1, [0, 0], [0, 0], [0, 0], r, code, y, y, y);
     }
   }
 
-  private tri(a: Vec2, b: Vec2, c: Vec2, ua: Vec2, ub: Vec2, uc: Vec2, hw: number, code: number) {
+  private tri(a: Vec2, b: Vec2, c: Vec2, ua: Vec2, ub: Vec2, uc: Vec2, hw: number, code: number, ya = 0, yb = 0, yc = 0) {
     // Make it face up.
     const cross = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-    const verts: [Vec2, Vec2][] = cross >= 0 ? [[a, ua], [b, ub], [c, uc]] : [[a, ua], [c, uc], [b, ub]];
-    for (const [p, uv] of verts) {
-      this.pos.push(p[0], 0, p[1]);
+    const verts: [Vec2, Vec2, number][] = cross >= 0 ? [[a, ua, ya], [b, ub, yb], [c, uc, yc]] : [[a, ua, ya], [c, uc, yc], [b, ub, yb]];
+    for (const [p, uv, y] of verts) {
+      this.pos.push(p[0], y, p[1]);
       this.lane.push(uv[0], uv[1], hw, code);
       this.clear.push(this.fadeAt(uv[1]));
     }
@@ -612,7 +617,7 @@ export interface RoadMeshes {
  * Which road ends are junctions: points where three or more carriageway pieces meet (an end counts
  * once, a road passing through counts twice). Map pieces aren't always split at junctions, hence both.
  */
-function junctionEnds(roads: Road[]): (r: Road) => [boolean, boolean] {
+export function junctionEnds(roads: Road[]): (r: Road) => [boolean, boolean] {
   const key = (p: Vec2) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`;
   const degree = new Map<string, number>();
   const add = (p: Vec2, n: number) => degree.set(key(p), (degree.get(key(p)) ?? 0) + n);
@@ -640,11 +645,13 @@ function densify(points: Vec2[], max: number): Vec2[] {
  * Road ribbons. With `maxSegment`, long straight pieces get extra points so the ribbon can follow
  * the terrain when draped (much cheaper than splitting the triangles afterwards).
  */
-export function buildRoads(roads: Road[], maxSegment?: number): RoadMeshes {
+export function buildRoads(roads: Road[], maxSegment?: number, skip?: (r: Road) => boolean): RoadMeshes {
   const under = new Ribbons();
   const over = new Ribbons();
   const ends = junctionEnds(roads);
   for (const road of roads) {
+    // Flyovers are drawn by scene/flyovers.tsx (raised decks), but still count for junctions.
+    if (skip?.(road)) continue;
     const r = maxSegment ? { ...road, points: densify(road.points, maxSegment) } : road;
     const hw = r.width / 2;
     if (r.kind === 'path') {
