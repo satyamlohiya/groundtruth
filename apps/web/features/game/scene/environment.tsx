@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment as EnvMap, Lightformer, Sky } from '@react-three/drei';
-import { Color, Fog, ShaderChunk, Vector3, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D, type ShaderMaterial } from 'three';
+import { BackSide, Color, Fog, ShaderChunk, ShaderMaterial, SphereGeometry, Vector3, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D } from 'three';
 import { runtime } from '../runtime';
 import { useGame, type TimeOfDay } from '../store';
 import { sharedUniforms } from './materials';
@@ -39,6 +39,68 @@ const SETTINGS: Record<
   night: { sun: [-80, 120, 40], sunColor: '#aab4cc', sunI: 0.3, hemiSky: '#2c3240', hemiGround: '#1a1714', hemiI: 0.5, fog: '#0b1020', night: 1, env: 0.12, envSky: '#1a2240', envHorizon: '#3a3550' },
 };
 
+/**
+ * Clouds: a sphere around the camera whose shader projects each view direction onto a virtual cloud
+ * layer 1.5 km up and samples fractal noise there, so clouds shrink towards the horizon and drift
+ * with the wind (and shift a little as you travel). Lit on the sun's side; thicker in bad weather.
+ */
+const cloudMaterial = new ShaderMaterial({
+  uniforms: {
+    uTime: { value: 0 },
+    uCam: { value: new Vector3() },
+    uSun: { value: new Vector3(0, 1, 0) },
+    uCover: { value: 0.5 },
+    uNight: { value: 0 },
+    uTint: { value: new Color('#ffffff') },
+  },
+  vertexShader: /* glsl */ `
+    varying vec3 vDir;
+    void main() {
+      vDir = normalize(position);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uTime;
+    uniform vec3 uCam;
+    uniform vec3 uSun;
+    uniform float uCover;
+    uniform float uNight;
+    uniform vec3 uTint;
+    varying vec3 vDir;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float a = 0.5, s = 0.0;
+      for (int k = 0; k < 5; k++) { s += a * n(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; }
+      return s;
+    }
+    void main() {
+      vec3 d = normalize(vDir);
+      if (d.y < 0.015) discard;
+      float t = 1500.0 / d.y;
+      vec2 p = (uCam.xz + d.xz * t) / 2600.0 + vec2(uTime * 0.0035, uTime * 0.0012);
+      float f = fbm(p);
+      float dens = smoothstep(1.0 - uCover - 0.12, 1.0 - uCover + 0.22, f);
+      // Thinner and hazier towards the horizon.
+      float a = dens * smoothstep(0.015, 0.22, d.y) * 0.9;
+      if (a < 0.01) discard;
+      // Brighter towards the sun, darker cores (thicker cloud).
+      float sunSide = 0.5 + 0.5 * dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4));
+      float core = fbm(p * 1.9 + 3.1);
+      vec3 lit = uTint * mix(0.78, 1.08, sunSide) * mix(1.0, 0.72, smoothstep(0.55, 0.9, core) * dens);
+      vec3 col = mix(lit, vec3(0.16, 0.18, 0.24) * mix(0.8, 1.1, sunSide), uNight);
+      gl_FragColor = vec4(col, a * mix(1.0, 0.55, uNight));
+    }`,
+  side: BackSide,
+  transparent: true,
+  depthWrite: false,
+  fog: false,
+});
+const cloudGeo = new SphereGeometry(420, 32, 16);
+
 /** Sun (shadow camera follows the player), sky, fog and time of day. */
 export function Environment({ radius }: { radius: number }) {
   const time = useGame((s) => s.time);
@@ -47,6 +109,7 @@ export function Environment({ radius }: { radius: number }) {
   const sun = useRef<DirectionalLight>(null);
   const skyRef = useRef<Object3D | null>(null);
   const hemi = useRef<HemisphereLight>(null);
+  const clouds = useRef<Mesh>(null);
   const scene = useThree((s) => s.scene);
   const cfg = SETTINGS[time];
   // What the lights show right now, eased towards the time of day's settings (no jumps on switching).
@@ -146,6 +209,16 @@ export function Environment({ radius }: { radius: number }) {
     scene.environmentIntensity = cfg.env * (1 - overcast * 0.35);
 
     skyRef.current?.position.copy(camera.position);
+    if (clouds.current) {
+      clouds.current.position.copy(camera.position);
+      const u = cloudMaterial.uniforms;
+      u.uTime!.value = clock.elapsedTime;
+      u.uCam!.value.copy(camera.position);
+      u.uSun!.value.copy(live.sun).normalize();
+      u.uCover!.value += (Math.min(0.92, 0.42 + overcast * 0.5) - u.uCover!.value) * ease;
+      u.uNight!.value += ((time === 'night' ? 1 : 0) - u.uNight!.value) * ease;
+      (u.uTint!.value as Color).copy(live.sunColor).lerp(tmpC.set('#ffffff'), 0.55);
+    }
     // The sky's sun follows the light's.
     const skyMat = (skyRef.current as Mesh | null)?.material as ShaderMaterial | undefined;
     skyMat?.uniforms?.sunPosition?.value.copy(live.sun);
@@ -178,6 +251,8 @@ export function Environment({ radius }: { radius: number }) {
           mieCoefficient={0.004}
         />
       )}
+      {/* After the sky, before everything else (flat ground layers draw later and cover it). */}
+      <mesh ref={clouds} geometry={cloudGeo} material={cloudMaterial} renderOrder={-99} frustumCulled={false} />
       {/* Image-based lighting from simple light panels (no HDR download): reflections on paint, glass, water. */}
       <EnvMap frames={1} resolution={128}>
         <color attach="background" args={[cfg.envSky]} />

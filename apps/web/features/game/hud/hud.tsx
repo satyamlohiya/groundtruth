@@ -971,6 +971,54 @@ const PROP_CREDITS = [
     licence: 'CC BY 4.0',
     url: 'https://sketchfab.com/3d-models/cedric-ec135-waving-190-rotor-09fbae3edc0a44bea7dbb7ed7644df6b',
   },
+  {
+    title: 'Riva aquarama lamborghini (speedboat)',
+    author: 'Anton Kovalev',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/riva-aquarama-lamborghini-9d5716a2ab6645b9a1452f1d6b0372ef',
+  },
+  {
+    title: 'Free Low Poly Yacth (motoryacht)',
+    author: 'GameAssetsFin',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/free-low-poly-yacth-fafb7f55aeae460a8dbac92968a9a141',
+  },
+  {
+    title: 'Sailboat (sailboat)',
+    author: 'Sergei',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/sailboat-76d0b1e24be14d2f9a524bfce3001aeb',
+  },
+  {
+    title: 'Yacht (yacht)',
+    author: 'Sergei',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/yacht-0dd451f295d049cea20c17d3ffa87ee3',
+  },
+  {
+    title: 'Sydney Emerald-Class Low Poly (ferry)',
+    author: 'A Certain Duck',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/sydney-emerald-class-low-poly-8b39b8957231420d919b60febb627bd5',
+  },
+  {
+    title: 'Barge Ship (barge)',
+    author: 'ShinArtVi',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/barge-ship-18ef98f0d84047368bc8ebb702f140ba',
+  },
+  {
+    title: 'Small Cargo Ship (cargo)',
+    author: 'Styx',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/small-cargo-ship-6362d3e9b11e4396aaafa854c3aa6f06',
+  },
+  {
+    title: 'Viking Cruise Ship (cruise)',
+    author: 'jfactory',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/viking-cruise-ship-c82a7e2bbf4c44e3ac1d1e7bac42e2b7',
+  },
 ];
 
 /** Landmark models (from public/landmarks/landmarks.json). */

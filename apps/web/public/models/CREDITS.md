@@ -58,6 +58,21 @@ Files in props/. Scaled, re-oriented, decimated and with smaller textures.
 |---|---|---|---|
 | vehicles/helicopter.glb | [Cedric-EC135- Waving-190 Rotor](https://sketchfab.com/3d-models/cedric-ec135-waving-190-rotor-09fbae3edc0a44bea7dbb7ed7644df6b) (pilot figure removed) | [PatrickBiani](https://sketchfab.com/PatrickBiani) | CC BY 4.0 |
 
+## Boats (Sketchfab)
+
+River, lake and sea traffic (`life/boats.tsx`). Scaled to real length, bow along +x, waterline at y = 0, decimated.
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| boats/speedboat.glb | [Riva aquarama lamborghini](https://sketchfab.com/3d-models/riva-aquarama-lamborghini-9d5716a2ab6645b9a1452f1d6b0372ef) | [Anton Kovalev](https://sketchfab.com/AntonKovalev) | CC BY 4.0 |
+| boats/motoryacht.glb | [Free Low Poly Yacth](https://sketchfab.com/3d-models/free-low-poly-yacth-fafb7f55aeae460a8dbac92968a9a141) | [GameAssetsFin](https://sketchfab.com/MarkoJantti) | CC BY 4.0 |
+| boats/sailboat.glb | [Sailboat](https://sketchfab.com/3d-models/sailboat-76d0b1e24be14d2f9a524bfce3001aeb) | [Sergei](https://sketchfab.com/sergeif) | CC BY 4.0 |
+| boats/yacht.glb | [Yacht](https://sketchfab.com/3d-models/yacht-0dd451f295d049cea20c17d3ffa87ee3) | [Sergei](https://sketchfab.com/sergeif) | CC BY 4.0 |
+| boats/ferry.glb | [Sydney Emerald-Class Low Poly](https://sketchfab.com/3d-models/sydney-emerald-class-low-poly-8b39b8957231420d919b60febb627bd5) | [A Certain Duck](https://sketchfab.com/TheOminousDuck) | CC BY 4.0 |
+| boats/barge.glb | [Barge Ship](https://sketchfab.com/3d-models/barge-ship-18ef98f0d84047368bc8ebb702f140ba) | [ShinArtVi](https://sketchfab.com/ShinArtVi) | CC BY 4.0 |
+| boats/cargo.glb | [Small Cargo Ship](https://sketchfab.com/3d-models/small-cargo-ship-6362d3e9b11e4396aaafa854c3aa6f06) | [Styx](https://sketchfab.com/588276) | CC BY 4.0 |
+| boats/cruise.glb | [Viking Cruise Ship](https://sketchfab.com/3d-models/viking-cruise-ship-c82a7e2bbf4c44e3ac1d1e7bac42e2b7) | [jfactory](https://sketchfab.com/jfactory) | CC BY 4.0 |
+
 ## Trees (Sketchfab)
 
 Files in trees/. Unit height, detail maps removed, used for trees near the player.

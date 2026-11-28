@@ -2,6 +2,8 @@
 
 import { forwardRef, useEffect, useMemo } from 'react';
 import {
+  MeshBasicMaterial,
+  BufferAttribute,
   BoxGeometry,
   BufferGeometry,
   CapsuleGeometry,
@@ -21,6 +23,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useGame, type CarModel } from '../store';
 import { HUMAN_VARIANTS, poseHuman, poseRider, useHumanInstance, useHumans, type HumanRig } from './people';
 import { useCarBody, useCarModels } from './car-models';
+import { glowMaterial, linearGlow } from '../scene/glow';
 import type { AnimInput, HumanAnimator } from './human-anim';
 
 export const CAR_COLORS = [
@@ -412,12 +415,53 @@ export function CarBody({ color, model, police = false, file }: { color: string;
   const real = useCarBody(cars, police ? 'police' : model, color, RIDE_HEIGHT, file);
   if (real) {
     return (
-      <group position-y={real.offsetY} scale={real.scale}>
-        <primitive object={real.body} />
-      </group>
+      <>
+        <group position-y={real.offsetY} scale={real.scale}>
+          <primitive object={real.body} />
+        </group>
+        <HeadlightBeam />
+      </>
     );
   }
-  return <ProceduralCarBody color={color} model={model} />;
+  return (
+    <>
+      <ProceduralCarBody color={color} model={model} />
+      <HeadlightBeam />
+    </>
+  );
+}
+
+/**
+ * Headlights on the road ahead at dusk and night: one shared trapezoid decal (car frame, forward
+ * = +x) laid on the ground, additive (see scene/glow.ts). Shared geometry/material for every car.
+ */
+let beam: { geo: BufferGeometry; mat: MeshBasicMaterial } | null = null;
+function beamParts() {
+  if (beam) return beam;
+  const y = -RIDE_HEIGHT + 0.07;
+  const x0 = 2.1;
+  const x1 = 17;
+  const w0 = 0.85;
+  const w1 = 4.6;
+  const pos = [x0, y, -w0, x0, y, w0, x1, y, w1, x0, y, -w0, x1, y, w1, x1, y, -w1];
+  const uv = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geo.computeBoundingSphere();
+  const mat = glowMaterial(linearGlow(), '#fff0d2');
+  mat.side = DoubleSide;
+  beam = { geo, mat };
+  return beam;
+}
+
+function HeadlightBeam() {
+  const time = useGame((st) => st.time);
+  const parts = beamParts();
+  const strength = time === 'night' ? 0.5 : time === 'dusk' ? 0.2 : 0;
+  parts.mat.opacity = strength;
+  if (!strength) return null;
+  return <mesh geometry={parts.geo} material={parts.mat} renderOrder={-1} />;
 }
 
 /** True once realistic car models are in use (their wheels are part of the model). */

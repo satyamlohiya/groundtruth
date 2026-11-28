@@ -151,7 +151,9 @@ export function ChassisCollider() {
 export function crashDamage(id: number, p: ContactForcePayload, isPlayerCar: boolean): number {
   const f = p.totalForceMagnitude;
   if (f < CRASH_FORCE) return 0;
-  const dmg = Math.min(45, (f - CRASH_FORCE) / 22_000);
+  // Cars are tough: a hard crash takes at most 12 % (it took 45 %, so two hits set a car on fire).
+  // Smoke starts below 50 % and flames below 20 %: about 4 hard crashes to smoke, 7 to burn.
+  const dmg = Math.min(12, (f - CRASH_FORCE) / 80_000);
   damageCar(id, dmg);
   if (isPlayerCar) {
     damagePlayer(dmg * 0.35);

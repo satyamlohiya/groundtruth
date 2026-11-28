@@ -30,6 +30,7 @@ import { hash01, type Vec2, type World } from '@groundtruth/osm';
 import { buildSignals, lightAt, setSignals, signalClock } from '../signals';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
+import { glowMaterial, radialGlow } from './glow';
 import { layoutProps, type Placement, type SignPlacement } from './props/layout';
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
@@ -427,6 +428,22 @@ export function StreetProps({ world }: { world: World }) {
     [layout, sets],
   );
   const lampGeo = useMemo(() => new SphereGeometry(0.1, 8, 6), []);
+  // Pools of warm light on the ground under every lamp at night (decals, see glow.ts).
+  const poolRef = useRef<InstancedMesh>(null);
+  const pool = useMemo(() => ({ geo: new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat: glowMaterial(radialGlow(), '#ffc489') }), []);
+  useEffect(() => {
+    const m = poolRef.current;
+    if (!m) return;
+    const mx = new Matrix4();
+    lampHeads.forEach((h, i) => {
+      const gy = groundY(h.x, h.z);
+      mx.makeScale(11.5, 1, 11.5).setPosition(h.x, gy + 0.08, h.z);
+      m.setMatrixAt(i, mx);
+    });
+    m.count = lampHeads.length;
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+  }, [lampHeads]);
 
   useEffect(() => {
     parked.motorbikes = layout.motorbikes;
@@ -562,6 +579,7 @@ export function StreetProps({ world }: { world: World }) {
       });
     }
     for (const l of lights.current) if (l) l.intensity = night * 140;
+    pool.mat.opacity = night * 0.36;
   });
 
   return (
@@ -592,6 +610,7 @@ export function StreetProps({ world }: { world: World }) {
       <PropSet key={`statue-${sets.statue.length}`} parts={sets.statue} items={layout.statues} />
       <PropSet key={`fountain-${sets.fountain.length}`} parts={sets.fountain} items={layout.fountains} />
       {layout.signals.length > 0 && <instancedMesh ref={lampRef} args={[lampGeo, signalLamp, layout.signals.length * 3]} />}
+      {lampHeads.length > 0 && <instancedMesh key={`pool-${lampHeads.length}`} ref={poolRef} args={[pool.geo, pool.mat, lampHeads.length]} renderOrder={-1} frustumCulled={false} />}
       {Array.from({ length: LAMP_LIGHTS }, (_, i) => (
         <pointLight key={i} ref={(l) => void (lights.current[i] = l)} color="#ffd29a" distance={30} decay={2} intensity={0} visible={false} />
       ))}

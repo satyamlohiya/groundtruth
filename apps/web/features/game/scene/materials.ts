@@ -554,6 +554,28 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
       c = texTint(gTexLayer, gTexUV, vec3(0.2, 0.205, 0.215));
     }
     if (surface < 0.5) {
+      // Things set into the asphalt (away from junctions): iron manhole covers in the lanes, storm
+      // drain grates at the kerbs, and oil stains along the lane centres where cars actually drive.
+      float away = smoothstep(4.0, 7.0, vClear);
+      float mid = lanes >= 2.0 ? hw * 0.5 : 0.0;
+      float cellM = floor(along / 38.0);
+      float hM = noise2(vec2(cellM, floor(hw * 10.0) + 7.0));
+      vec2 dm = vec2(along - (cellM + 0.3 + 0.4 * hM) * 38.0, across - (hM > 0.5 ? mid : -mid));
+      float rM = length(dm);
+      float cover = (1.0 - smoothstep(0.33, 0.35, rM)) * away;
+      float rim = cover * smoothstep(0.27, 0.29, rM);
+      float gridM = max(lineMask(fract(dm.x * 5.0), 0.5, 0.08, 0.04), lineMask(fract(dm.y * 5.0), 0.5, 0.08, 0.04));
+      c = mix(c, vec3(0.14, 0.135, 0.13) * (0.8 + 0.35 * gridM) + 0.06 * rim, cover);
+      float cellD = floor(along / 30.0 + 0.5);
+      float da = along - cellD * 30.0;
+      float dc = abs(across) - (hw - 0.3);
+      float drain = (1.0 - smoothstep(0.42, 0.45, abs(da))) * (1.0 - smoothstep(0.16, 0.19, abs(dc))) * away * step(2.6, hw);
+      float slat = lineMask(fract(da * 7.0), 0.5, 0.22, 0.05);
+      c = mix(c, mix(vec3(0.05), vec3(0.2, 0.19, 0.18), slat), drain);
+      float laneD = lanes >= 2.0 ? abs(abs(across) - mid) : abs(across);
+      float wheelPath = 1.0 - smoothstep(0.25, 0.7, laneD);
+      float stain = smoothstep(0.58, 0.82, vnoise(wuv * 0.45) * 0.7 + vnoise(wuv * 1.7) * 0.3) * wheelPath;
+      c *= 1.0 - 0.2 * stain * (1.0 - cover);
       vec3 white = vec3(0.92);
       vec3 yellow = vec3(0.95, 0.75, 0.2);
       float dash = step(0.5, fract(along / 6.0));
@@ -637,7 +659,7 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.25) * gMark * uNight;',
       );
   };
-  m.customProgramCacheKey = () => 'road-tex-v4-y2';
+  m.customProgramCacheKey = () => 'road-tex-v5';
   return m;
 }
 

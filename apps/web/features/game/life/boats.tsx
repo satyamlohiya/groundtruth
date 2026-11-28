@@ -24,7 +24,6 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { hash01, type World } from '@groundtruth/osm';
 import { BASE } from '@/lib/site';
-import { runtime } from '../runtime';
 import { useGame } from '../store';
 import { groundY } from '../terrain';
 import { sharedUniforms } from '../scene/materials';
@@ -62,8 +61,11 @@ const KINDS: Record<BoatKind, KindSpec> = {
   cruise: { len: 230, beam: 36, speed: 5, waters: ['sea'], weight: 1, view: 3000 },
 };
 const KIND_LIST = Object.keys(KINDS) as BoatKind[];
-/** Big ships: at most one of each per lane. */
+/** Big ships: at most one of each per lane, and only a few in the whole map. */
 const BIG: BoatKind[] = ['cargo', 'cruise'];
+const MAX_OF: Partial<Record<BoatKind, number>> = { cruise: 2, cargo: 3, yacht: 6, barge: 6 };
+/** Boats in the whole map (lanes are filled widest first). */
+const MAX_BOATS = 40;
 
 interface Boat {
   kind: BoatKind;
@@ -88,6 +90,7 @@ interface Boat {
 /** Which boats go on which lane: by water type, lane width and length. */
 function populate(lanes: Lane[]): Boat[] {
   const out: Boat[] = [];
+  const count = new Map<BoatKind, number>();
   lanes.forEach((lane, li) => {
     const fits = KIND_LIST.filter((k) => {
       const s = KINDS[k];
@@ -96,13 +99,15 @@ function populate(lanes: Lane[]): Boat[] {
     if (!fits.length) return;
     const n = Math.max(1, Math.min(lane.cls === 'river' ? 6 : 8, Math.round(lane.len / 230)));
     const used = new Set<BoatKind>();
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && out.length < MAX_BOATS; i++) {
       const seed = hash01(li * 97 + i, 11);
-      const pool = fits.filter((k) => !(BIG.includes(k) && used.has(k)));
+      const pool = fits.filter((k) => !(BIG.includes(k) && used.has(k)) && (count.get(k) ?? 0) < (MAX_OF[k] ?? Infinity));
+      if (!pool.length) break;
       const total = pool.reduce((t, k) => t + KINDS[k].weight, 0);
       let r = seed * total;
       const kind = pool.find((k) => (r -= KINDS[k].weight) < 0) ?? pool[0]!;
       used.add(kind);
+      count.set(kind, (count.get(kind) ?? 0) + 1);
       const spec = KINDS[kind];
       // Keep right of the middle, more so on wide water; small boats wander a bit.
       const room = Math.max(0, Math.min(lane.minClear, lane.clear) - spec.beam / 2 - 3);
@@ -334,9 +339,9 @@ function BoatGroup({ kind, boats }: { kind: BoatKind; boats: Boat[] }) {
   const spec = KINDS[kind];
   const big = spec.len > 60;
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime;
-    const f = runtime.focus;
+    const f = camera.position;
     // Small boats pitch and roll; big ships barely move. A little more swell at sea.
     const amp = Math.min(1, 12 / spec.len);
     boats.forEach((b, i) => {
@@ -376,10 +381,10 @@ function BoatGroup({ kind, boats }: { kind: BoatKind; boats: Boat[] }) {
 function Wakes({ boats }: { boats: Boat[] }) {
   const mesh = useRef<InstancedMesh>(null);
   const info = useMemo(() => new InstancedBufferAttribute(new Float32Array(boats.length * 3), 3), [boats]);
-  useFrame(() => {
+  useFrame(({ camera }) => {
     const m = mesh.current;
     if (!m) return;
-    const f = runtime.focus;
+    const f = camera.position;
     boats.forEach((b, i) => {
       const spec = KINDS[b.kind];
       const len = Math.min(320, spec.len * WAKE_LEN + b.speed * 6) * (0.4 + 0.6 * b.moving);

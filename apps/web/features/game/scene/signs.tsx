@@ -6,6 +6,7 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, MeshStandar
 import { BuildingIndex, hash01, type Building, type Chunk, type Poi, type Vec2 } from '@groundtruth/osm';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
+import { glowMaterial, linearGlow } from './glow';
 import { groundY } from '../terrain';
 
 /**
@@ -246,6 +247,8 @@ function buildShopfronts(signs: Sign[]) {
   const aUv: number[] = [];
   const gPos: number[] = [];
   const gNrm: number[] = [];
+  const sPos: number[] = [];
+  const sUv: number[] = [];
   list.forEach((sg, i) => {
     const h = hash01(Math.round(sg.c[0] * 11 + sg.c[1] * 5), 29);
     const set = AWNING_COLOURS[FOODISH.test(sg.poi.cls) ? 'food' : 'shop']!;
@@ -281,6 +284,11 @@ function buildShopfronts(signs: Sign[]) {
     const G = (along: number, y: number) => [sg.c[0] + sg.t[0] * along + sg.n[0] * 0.05, y + gy, sg.c[1] + sg.t[1] * along + sg.n[1] * 0.05];
     gPos.push(...G(-gw, g0), ...G(gw, g0), ...G(gw, g1), ...G(-gw, g0), ...G(gw, g1), ...G(-gw, g1));
     for (let k = 0; k < 6; k++) gNrm.push(sg.n[0], 0, sg.n[1]);
+    // Light spilling out of the window onto the pavement (night).
+    const sw = gw + 0.6;
+    const S = (along: number, o: number) => [sg.c[0] + sg.t[0] * along + sg.n[0] * o, gy + 0.06, sg.c[1] + sg.t[1] * along + sg.n[1] * o];
+    sPos.push(...S(-sw, 0.12), ...S(sw, 0.12), ...S(sw, 4.6), ...S(-sw, 0.12), ...S(sw, 4.6), ...S(-sw, 4.6));
+    sUv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
   });
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -297,9 +305,15 @@ function buildShopfronts(signs: Sign[]) {
   glass.setAttribute('position', new BufferAttribute(new Float32Array(gPos), 3));
   glass.setAttribute('normal', new BufferAttribute(new Float32Array(gNrm), 3));
   glass.computeBoundingSphere();
+  const spill = new BufferGeometry();
+  spill.setAttribute('position', new BufferAttribute(new Float32Array(sPos), 3));
+  spill.setAttribute('uv', new BufferAttribute(new Float32Array(sUv), 2));
+  spill.computeBoundingSphere();
+  const spillMat = glowMaterial(linearGlow(), '#ffcf8f');
+  spillMat.side = DoubleSide;
   const awningMat = new MeshStandardMaterial({ map: tex, roughness: 0.85, side: DoubleSide });
   const glassMat = new MeshStandardMaterial({ color: '#1a2024', roughness: 0.06, metalness: 0.7, emissive: '#ffcf8a', emissiveIntensity: 0 });
-  return { awning, glass, awningMat, glassMat, tex };
+  return { awning, glass, spill, awningMat, glassMat, spillMat, tex };
 }
 
 /** Name signs for one 250 m cell (atlas + merged boards). */
@@ -316,6 +330,8 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
         fronts.glass.dispose();
         fronts.awningMat.dispose();
         fronts.glassMat.dispose();
+        fronts.spill.dispose();
+        fronts.spillMat.dispose();
         fronts.tex.dispose();
       }
     },
@@ -324,7 +340,10 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
   // Lit at night (signs glow, shop windows light up), a touch of self-light by day so signs stay readable in shade.
   useFrame(() => {
     if (built) built.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
-    if (fronts) fronts.glassMat.emissiveIntensity = sharedUniforms.uNight.value * 0.75;
+    if (fronts) {
+      fronts.glassMat.emissiveIntensity = sharedUniforms.uNight.value * 0.75;
+      fronts.spillMat.opacity = sharedUniforms.uNight.value * 0.5;
+    }
   });
   if (!built) return null;
   return (
@@ -334,6 +353,7 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
         <>
           <mesh geometry={fronts.awning} material={fronts.awningMat} castShadow receiveShadow />
           <mesh geometry={fronts.glass} material={fronts.glassMat} />
+          <mesh geometry={fronts.spill} material={fronts.spillMat} renderOrder={-1} />
         </>
       )}
     </>

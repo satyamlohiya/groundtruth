@@ -47,7 +47,8 @@ const SPECS: Record<BikeSpawn['model'], Spec> = {
 const REVERSE = 3;
 const GRAVITY = 20;
 /** Hitting something faster than this (m/s) throws the rider off. */
-const CRASH_SPEED = 11;
+/** Hitting something faster than this (m/s, ~65 km/h) throws you off. */
+const CRASH_SPEED = 18;
 /** The prop models' front is at -x: turn them round so it's at +x (the game's forward). */
 export const MODEL_YAW = Math.PI;
 
@@ -168,7 +169,7 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
     if (planned > 0.01 && moved < planned * 0.4) {
       if (on && v > CRASH_SPEED) {
         s.fallen = true;
-        damagePlayer(Math.min(45, 8 + (v - CRASH_SPEED) * 2.5));
+        damagePlayer(Math.min(20, 5 + (v - CRASH_SPEED) * 1.2));
         hooks.exitCar?.();
       }
       s.speed *= 0.2;
