@@ -17,8 +17,9 @@ export const CAR_FILES: Record<CarModel | 'police', string[]> = {
   sedan: ['sedan-camry-2019', 'sedan-camry-2025', 'sedan-kiri-86', 'sedan-bmw-e30'],
   hatch: ['hatch-milano-95', 'hatch-lasley-67', 'hatch-fiat-punto'],
   // sport-ferrari-f355 left out: its interior shows white patches through the windows.
-  sport: ['sport-libeccio-91', 'sport-doutrive-78'],
-  van: ['van-pickup-c10', 'van-hiace-ambulance', 'van-lightbody-85'],
+  sport: ['sport-libeccio-91'],
+  // The Doutrive '78 is a ute (pickup): it lives with the vans, not as the sports car you start next to.
+  van: ['van-pickup-c10', 'van-hiace-ambulance', 'van-lightbody-85', 'sport-doutrive-78'],
   taxi: ['taxi-canyon-75', 'sedan-camry-2019'],
   police: ['police-bmw-m6', 'police-ferrari-f40'],
 };

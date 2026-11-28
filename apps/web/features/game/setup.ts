@@ -101,7 +101,8 @@ export function setupWorld(
   // A car right beside the player, wherever that is (plazas and parks included)...
   const vehicles: Omit<VehicleSpawn, 'id'>[] = [];
   const beside = carSpotNear(player, index, avoid, world.trees);
-  if (beside) vehicles.push({ ...beside, color: '#c0392b', model: 'sport' });
+  // A red sports coupe (never a pickup / van) waiting beside you.
+  if (beside) vehicles.push({ ...beside, color: '#c0392b', model: 'sport', file: 'sport-libeccio-91' });
 
   // ...and more parked along the roads around.
   const nearest = byDistance.slice(0, 60);

@@ -342,7 +342,7 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
     if (built) built.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
     if (fronts) {
       fronts.glassMat.emissiveIntensity = sharedUniforms.uNight.value * 0.75;
-      fronts.spillMat.opacity = sharedUniforms.uNight.value * 0.5;
+      fronts.spillMat.opacity = sharedUniforms.uNight.value * (0.5 + 0.35 * sharedUniforms.uWet.value);
     }
   });
   if (!built) return null;

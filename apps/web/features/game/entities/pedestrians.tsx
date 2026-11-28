@@ -59,8 +59,10 @@ const PANTS = ['#2a3448', '#3d3d3d', '#5b4a3a', '#1f2a36', '#6b6b6b', '#8a7a5a']
 const SKIN = ['#f1c7a5', '#d9a47e', '#b67b55', '#8d5a3b', '#5e3b26'];
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
 
-// Realistic rigged people are expensive (skinning + ~70 bones each): keep the crowd modest.
+// Realistic rigged people are expensive (skinning + ~70 bones each): keep the crowd modest, a few
+// more on high quality. They spawn fairly close so the ones there are, are seen.
 const MAX = 26;
+const MAX_HIGH = 40;
 const FLEE_SPEED = 4.4;
 const HP = 3;
 const q = new Quaternion();
@@ -81,9 +83,10 @@ export function Pedestrians({ world }: { world: World }) {
   );
   // People stay the same as the map streams; they just re-pick walkways when respawning.
   const hasWalkways = walkways.length > 0;
+  const high = useGame((st) => st.quality) === 'high';
   const peds = useMemo<Ped[]>(
     () =>
-      Array.from({ length: hasWalkways ? MAX : 0 }, () => ({
+      Array.from({ length: hasWalkways ? (high ? MAX_HIGH : MAX) : 0 }, () => ({
         parts: { root: null, legL: null, legR: null, armL: null, armR: null },
         way: null,
         along: 0,
@@ -102,7 +105,7 @@ export function Pedestrians({ world }: { world: World }) {
         animAcc: 0,
         look: { shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKIN) },
       })),
-    [hasWalkways],
+    [hasWalkways, high],
   );
 
   const respawn = (p: Ped, focus: Vector3) => {
@@ -111,7 +114,7 @@ export function Pedestrians({ world }: { world: World }) {
       const along = Math.random() * w.length;
       const s = sampleAt(w.road.points, along);
       const d = Math.hypot(s.p[0] - focus.x, s.p[1] - focus.z);
-      if (d < 25 || d > 150) continue;
+      if (d < 20 || d > 115) continue;
       p.way = w;
       p.along = along;
       p.dir = Math.random() < 0.5 ? 1 : -1;
@@ -221,7 +224,7 @@ export function Pedestrians({ world }: { world: World }) {
     const car = s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
 
     for (const p of peds) {
-      if (!p.way || (!p.knocked && p.pos.distanceTo(focus) > 190)) respawn(p, focus);
+      if (!p.way || (!p.knocked && p.pos.distanceTo(focus) > 150)) respawn(p, focus);
       const root = p.parts.root;
       // Nobody spawned yet (no walkway in range): keep them out of sight.
       if (root) root.visible = !!p.way;

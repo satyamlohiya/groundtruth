@@ -40,7 +40,8 @@ export function Traffic({ world }: { world: World }) {
   const graph = world.graph;
   const side = world.place.drivingSide === 'left' ? -1 : 1;
   // Fixed size as the map streams (the graph grows and shrinks around the player).
-  const count = graph.edges.length >= 60 ? 32 : Math.floor(graph.edges.length / 2);
+  // Dense street grids get busier traffic.
+  const count = graph.edges.length >= 400 ? 46 : graph.edges.length >= 60 ? 32 : Math.floor(graph.edges.length / 2);
   const npcs = useMemo<Npc[]>(
     () =>
       Array.from({ length: count }, (_, i) => ({

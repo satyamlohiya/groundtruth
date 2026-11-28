@@ -21,6 +21,7 @@ export function createBuildingMaterial() {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = sharedUniforms.uNight;
+    shader.uniforms.uWet = sharedUniforms.uWet;
     attachTextures(shader);
     attachFacades(shader);
     shader.vertexShader = shader.vertexShader
@@ -39,9 +40,11 @@ varying vec4 vFacade;
 varying vec4 vFacade2;
 varying vec3 vBPos;
 uniform float uNight;
+uniform float uWet;
 float gGlass = 0.0;
 float gRefl = 0.0;
 float gLit = 0.0;
+float gLitTone = 0.0;
 float gShopLit = 0.0;
 vec3 gShopCol = vec3(1.0, 0.88, 0.68);
 // Lit windows: modulated by the facade photo (curtains, glazing bars) on kit facades.
@@ -74,6 +77,11 @@ vec3 gWallView = vec3(0.0, 0.0, 1.0);
  * size = width x height x depth), so the room shifts with the viewing angle like a real one.
  * Returns the room's colour; id picks wall paint, floor and furniture.
  */
+/** Share of a building's windows lit at night: most buildings mostly dark, a few busy ones. */
+float bOccupancy(float seed) {
+  float r = bHash(vec2(seed, 71.0));
+  return 0.1 + 0.32 * r * r;
+}
 vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
   vec3 d = -v;
   d.z = min(d.z, -0.05);
@@ -220,7 +228,8 @@ vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
     // Night: a random third of the windows lit (roughly one id per window bay and floor).
     float winId = floor(uu / 1.7) * 7.0 + fl * 13.0;
     float litHash = bHash(vec2(winId, seed * 9.0));
-    gLit = (1.0 - isGround) * (1.0 - isTop) * step(0.64, litHash) * glass * (0.45 + 0.55 * fract(litHash * 7.3));
+    gLit = (1.0 - isGround) * (1.0 - isTop) * step(1.0 - bOccupancy(seed), litHash) * glass * (0.3 + 0.7 * fract(litHash * 7.3));
+    gLitTone = fract(litHash * 31.7);
     if (shop > 0.5 && isGround > 0.5) {
       float open = step(0.3, bHash(vec2(floor(uu / Gw), seed * 5.0)));
       // The lit interior is the photo itself, brightened (bread, bistro lamps...), not a flat colour.
@@ -455,7 +464,18 @@ vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
     base = mix(averaged, detailed, k);
     gGlass = max(gGlass, mix(coverage, glass, k));
     float litHash = bHash(vec2(winId, seed * 9.0));
-    gLit = step(0.64, litHash) * mix(coverage, glass, k) * (0.45 + 0.55 * fract(litHash * 7.3));
+    float occ = bOccupancy(seed);
+    if (style > 1.5 && style < 2.5) {
+      // Office towers light up in blocks: whole floor sections on (late workers, cleaners), the rest dark.
+      float sect = bHash(vec2(floor(u / 9.0) + fl * 3.0, seed * 4.0));
+      float floorOn = step(1.0 - occ * 0.9, bHash(vec2(fl, seed * 13.0)));
+      litHash = max(floorOn * step(0.25, sect), step(0.93, litHash));
+    } else {
+      litHash = step(1.0 - occ, litHash) * (0.999);
+    }
+    float lit1 = bHash(vec2(winId * 1.7, seed * 3.0));
+    gLit = step(0.5, litHash) * mix(coverage, glass, k) * (0.3 + 0.7 * lit1);
+    gLitTone = fract(lit1 * 23.1 + seed);
   }
   diffuseColor.rgb = base;
 }`,
@@ -463,7 +483,7 @@ vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\ngTexBump *= 1.0 - gGlass;\n${TEX_BUMP_GLSL}`)
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n// Brick, render and stone are matte; only glass is glossy.\nroughnessFactor = mix(max(roughnessFactor, 0.96), gGlassRough, gGlass);',
+        '#include <roughnessmap_fragment>\n// Brick, render and stone are matte; only glass is glossy.\nroughnessFactor = mix(max(roughnessFactor, 0.96), gGlassRough, gGlass);\n// Rain: soaked walls go darker and pick up a sheen (wettest near the ground, where splashback runs).\nif (uWet > 0.001) {\n  float soak = uWet * (1.0 - gGlass) * mix(0.75, 1.0, smoothstep(6.0, 0.0, vBPos.y));\n  diffuseColor.rgb *= 1.0 - 0.24 * soak;\n  roughnessFactor = mix(roughnessFactor, 0.55, soak);\n  roughnessFactor = mix(roughnessFactor, gGlassRough * 0.6, uWet * gGlass);\n}',
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -476,16 +496,20 @@ vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
   // Fake sky reflection on glass (works without an environment map).
   vec3 vdir = normalize(vViewPosition);
   float fres = pow(1.0 - clamp(dot(normal, vdir), 0.0, 1.0), 3.0);
-  vec3 skyC = mix(vec3(0.42, 0.55, 0.72), vec3(0.03, 0.04, 0.07), uNight);
+  // Night glass mirrors the city's orange-grey sky glow, not black.
+  vec3 skyC = mix(vec3(0.42, 0.55, 0.72), vec3(0.075, 0.065, 0.075), uNight);
   totalEmissiveRadiance += skyC * (0.02 + 0.3 * fres) * gGlass * gRefl;
-  // Mostly warm interiors, some cool white offices / TV glow.
-  vec3 litC = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, fract(gLit * 13.7 + vFacade.w * 3.0)));
-  totalEmissiveRadiance += litC * gWinTex * gLit * uNight * 0.55;
+  // Light colours vary like real ones: warm bulbs, neutral, cool LED offices, the odd blue TV glow.
+  vec3 litC = gLitTone < 0.45 ? vec3(1.0, 0.68, 0.38) : gLitTone < 0.72 ? vec3(1.0, 0.84, 0.64) : gLitTone < 0.94 ? vec3(0.8, 0.88, 1.0) : vec3(0.45, 0.58, 1.0) * 0.6;
+  totalEmissiveRadiance += litC * gWinTex * gLit * uNight * 0.5;
+  // Street lamps wash the lower facades in warm light (fading up the wall); a faint cool skyglow above.
+  float wall = (1.0 - gGlass) * uNight * step(vFacade2.x, 9.5);
+  totalEmissiveRadiance += diffuseColor.rgb * wall * (vec3(1.0, 0.66, 0.36) * 0.34 * exp(-vFacade.y / 4.5) + vec3(0.05, 0.055, 0.07));
   totalEmissiveRadiance += gShopCol * gShopLit * uNight * 0.38;
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'building-tex-v13';
+  m.customProgramCacheKey = () => 'building-tex-v15';
   return m;
 }
 
@@ -683,13 +707,21 @@ export function createLodBuildingMaterial() {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 if (uNight > 0.01 && vLodWall > 0.5) {
-  vec2 cell = vec2(floor((vLodPos.x + vLodPos.z) / 3.0), floor(vLodPos.y / 3.3));
-  float lit = step(0.64, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453));
-  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * lit * uNight * 0.8;
+  vec2 g = vec2((vLodPos.x + vLodPos.z) / 3.0, vLodPos.y / 3.3);
+  vec2 cell = floor(g);
+  float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+  float bld = fract(sin(dot(floor(cell / vec2(12.0, 40.0)), vec2(39.3, 11.7))) * 24634.63);
+  float lit = step(0.9 - 0.25 * bld * bld, h);
+  // Window-shaped, not whole cells (dark mullions and slabs between).
+  vec2 f = abs(fract(g) - 0.5);
+  float win = step(f.x, 0.36) * step(f.y, 0.3);
+  float tone = fract(h * 17.3);
+  vec3 c = tone < 0.5 ? vec3(1.0, 0.7, 0.42) : tone < 0.8 ? vec3(1.0, 0.86, 0.66) : vec3(0.8, 0.88, 1.0);
+  totalEmissiveRadiance += c * lit * win * (0.3 + 0.5 * fract(h * 7.1)) * uNight * 0.7;
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'lod-building-v1';
+  m.customProgramCacheKey = () => 'lod-building-v2';
   return m;
 }
 

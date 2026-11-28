@@ -31,6 +31,7 @@ import { buildSignals, lightAt, setSignals, signalClock } from '../signals';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
 import { glowMaterial, radialGlow } from './glow';
+import { LampReflections } from './wet';
 import { layoutProps, type Placement, type SignPlacement } from './props/layout';
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
@@ -579,7 +580,8 @@ export function StreetProps({ world }: { world: World }) {
       });
     }
     for (const l of lights.current) if (l) l.intensity = night * 140;
-    pool.mat.opacity = night * 0.36;
+    // Wet ground reflects more of the light back up.
+    pool.mat.opacity = night * (0.36 + 0.2 * sharedUniforms.uWet.value);
   });
 
   return (
@@ -610,6 +612,7 @@ export function StreetProps({ world }: { world: World }) {
       <PropSet key={`statue-${sets.statue.length}`} parts={sets.statue} items={layout.statues} />
       <PropSet key={`fountain-${sets.fountain.length}`} parts={sets.fountain} items={layout.fountains} />
       {layout.signals.length > 0 && <instancedMesh ref={lampRef} args={[lampGeo, signalLamp, layout.signals.length * 3]} />}
+      {lampHeads.length > 0 && <LampReflections heads={lampHeads} />}
       {lampHeads.length > 0 && <instancedMesh key={`pool-${lampHeads.length}`} ref={poolRef} args={[pool.geo, pool.mat, lampHeads.length]} renderOrder={-1} frustumCulled={false} />}
       {Array.from({ length: LAMP_LIGHTS }, (_, i) => (
         <pointLight key={i} ref={(l) => void (lights.current[i] = l)} color="#ffd29a" distance={30} decay={2} intensity={0} visible={false} />

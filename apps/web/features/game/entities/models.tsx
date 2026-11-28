@@ -24,6 +24,8 @@ import { useGame, type CarModel } from '../store';
 import { HUMAN_VARIANTS, poseHuman, poseRider, useHumanInstance, useHumans, type HumanRig } from './people';
 import { useCarBody, useCarModels } from './car-models';
 import { glowMaterial, linearGlow } from '../scene/glow';
+import { useFrame } from '@react-three/fiber';
+import { sharedUniforms } from '../scene/materials';
 import type { AnimInput, HumanAnimator } from './human-anim';
 
 export const CAR_COLORS = [
@@ -459,7 +461,8 @@ function HeadlightBeam() {
   const time = useGame((st) => st.time);
   const parts = beamParts();
   const strength = time === 'night' ? 0.5 : time === 'dusk' ? 0.2 : 0;
-  parts.mat.opacity = strength;
+  // A wet road throws the beam back much brighter (shared material: every car sets the same value).
+  useFrame(() => void (parts.mat.opacity = strength * (1 + 0.6 * sharedUniforms.uWet.value)));
   if (!strength) return null;
   return <mesh geometry={parts.geo} material={parts.mat} renderOrder={-1} />;
 }
