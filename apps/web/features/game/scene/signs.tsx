@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { BufferAttribute, BufferGeometry, CanvasTexture, MeshStandardMaterial, SRGBColorSpace } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, MeshStandardMaterial, NearestFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 import { BuildingIndex, hash01, type Building, type Chunk, type Poi, type Vec2 } from '@groundtruth/osm';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
@@ -223,23 +223,121 @@ function buildSigns(signs: Sign[]) {
   return { geo, mat, tex, count: signs.length };
 }
 
+/**
+ * Shopfronts under the name signs: an awning (striped or plain, colours by kind of shop) sloping out
+ * over the pavement, and a glass shop window that reflects by day and glows warm at night. All
+ * awnings of a cell share one geometry; their stripes come from a tiny atlas (one row per awning).
+ */
+const AWNING_COLOURS: Record<string, [string, string][]> = {
+  food: [['#b3261e', '#f4efe4'], ['#1f5c3a', '#f4efe4'], ['#7a1c1c', '#7a1c1c'], ['#22313f', '#22313f'], ['#c46a1b', '#f6e9cf']],
+  shop: [['#1d3557', '#1d3557'], ['#2b2b2b', '#2b2b2b'], ['#6d214f', '#6d214f'], ['#0f4c81', '#e9eef2'], ['#3c6e47', '#3c6e47']],
+};
+const FOODISH = /restaurant|cafe|bakery|ice_cream|bar|pub|beer|fast_food|deli|butcher|grocery|convenience/;
+
+function buildShopfronts(signs: Sign[]) {
+  const list = signs.filter((sg) => !/bank|pharmacy|chemist|lodging/.test(sg.poi.cls) && hash01(Math.round(sg.c[0] * 7 + sg.c[1] * 3), 23) < 0.85);
+  if (!list.length) return null;
+  const rows = list.length;
+  const canvas = document.createElement('canvas');
+  canvas.width = 2;
+  canvas.height = rows;
+  const ctx = canvas.getContext('2d')!;
+  const aPos: number[] = [];
+  const aUv: number[] = [];
+  const gPos: number[] = [];
+  const gNrm: number[] = [];
+  list.forEach((sg, i) => {
+    const h = hash01(Math.round(sg.c[0] * 11 + sg.c[1] * 5), 29);
+    const set = AWNING_COLOURS[FOODISH.test(sg.poi.cls) ? 'food' : 'shop']!;
+    const [c1, c2] = set[Math.floor(h * set.length)]!;
+    ctx.fillStyle = c1;
+    ctx.fillRect(0, i, 1, 1);
+    ctx.fillStyle = c2;
+    ctx.fillRect(1, i, 1, 1);
+    const v = (rows - i - 0.5) / rows;
+    const gy = groundY(sg.c[0], sg.c[1]);
+    const hw = sg.w / 2 + 0.35;
+    const P = (along: number, out: number, y: number) => [sg.c[0] + sg.t[0] * along + sg.n[0] * out, y + gy, sg.c[1] + sg.t[1] * along + sg.n[1] * out];
+    const top = SIGN_Y - BOARD_H / 2 - 0.08;
+    const out = 1.25;
+    const low = top - 0.55;
+    const U = (along: number) => (along + hw) / 0.42; // stripes ~0.42 m wide
+    const quad = (a: number[], b: number[], c: number[], d: number[], ua: number, ub: number) => {
+      aPos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      aUv.push(ua, v, ub, v, ub, v, ua, v, ub, v, ua, v);
+    };
+    // Sloping canopy, then the front valance hanging from its edge, then the two side cheeks.
+    quad(P(-hw, 0.02, top), P(hw, 0.02, top), P(hw, out, low), P(-hw, out, low), U(-hw), U(hw));
+    quad(P(-hw, out, low), P(hw, out, low), P(hw, out, low - 0.24), P(-hw, out, low - 0.24), U(-hw), U(hw));
+    for (const sd of [-1, 1]) {
+      const x = sd * hw;
+      aPos.push(...P(x, 0.02, top), ...P(x, out, low), ...P(x, out, low - 0.24));
+      aUv.push(0.25, v, 0.25, v, 0.25, v);
+    }
+    // Shop window under it: glass from just above the pavement to under the awning.
+    const gw = sg.w / 2;
+    const g0 = 0.45;
+    const g1 = low - 0.15;
+    const G = (along: number, y: number) => [sg.c[0] + sg.t[0] * along + sg.n[0] * 0.05, y + gy, sg.c[1] + sg.t[1] * along + sg.n[1] * 0.05];
+    gPos.push(...G(-gw, g0), ...G(gw, g0), ...G(gw, g1), ...G(-gw, g0), ...G(gw, g1), ...G(-gw, g1));
+    for (let k = 0; k < 6; k++) gNrm.push(sg.n[0], 0, sg.n[1]);
+  });
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = RepeatWrapping;
+  tex.magFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.minFilter = NearestFilter;
+  const awning = new BufferGeometry();
+  awning.setAttribute('position', new BufferAttribute(new Float32Array(aPos), 3));
+  awning.setAttribute('uv', new BufferAttribute(new Float32Array(aUv), 2));
+  awning.computeVertexNormals();
+  awning.computeBoundingSphere();
+  const glass = new BufferGeometry();
+  glass.setAttribute('position', new BufferAttribute(new Float32Array(gPos), 3));
+  glass.setAttribute('normal', new BufferAttribute(new Float32Array(gNrm), 3));
+  glass.computeBoundingSphere();
+  const awningMat = new MeshStandardMaterial({ map: tex, roughness: 0.85, side: DoubleSide });
+  const glassMat = new MeshStandardMaterial({ color: '#1a2024', roughness: 0.06, metalness: 0.7, emissive: '#ffcf8a', emissiveIntensity: 0 });
+  return { awning, glass, awningMat, glassMat, tex };
+}
+
 /** Name signs for one 250 m cell (atlas + merged boards). */
 export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
   const built = useMemo(() => buildSigns(signs), [signs]);
+  const fronts = useMemo(() => buildShopfronts(signs), [signs]);
   useEffect(
     () => () => {
       built?.geo.dispose();
       built?.mat.dispose();
       built?.tex.dispose();
+      if (fronts) {
+        fronts.awning.dispose();
+        fronts.glass.dispose();
+        fronts.awningMat.dispose();
+        fronts.glassMat.dispose();
+        fronts.tex.dispose();
+      }
     },
-    [built],
+    [built, fronts],
   );
-  // Lit at night (signs glow), a touch of self-light by day so they stay readable in shade.
+  // Lit at night (signs glow, shop windows light up), a touch of self-light by day so signs stay readable in shade.
   useFrame(() => {
     if (built) built.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
+    if (fronts) fronts.glassMat.emissiveIntensity = sharedUniforms.uNight.value * 0.75;
   });
   if (!built) return null;
-  return <mesh geometry={built.geo} material={built.mat} receiveShadow />;
+  return (
+    <>
+      <mesh geometry={built.geo} material={built.mat} receiveShadow />
+      {fronts && (
+        <>
+          <mesh geometry={fronts.awning} material={fronts.awningMat} castShadow receiveShadow />
+          <mesh geometry={fronts.glass} material={fronts.glassMat} />
+        </>
+      )}
+    </>
+  );
 });
 
 /** Signs for the cells around the player only, swapped as you move (keeps texture memory small). */

@@ -199,6 +199,8 @@ function respawn(world: World) {
   const b = runtime.playerBody;
   if (b) {
     b.setEnabled(true);
+    // The player switches its collider off while driving (player.tsx setOnFoot).
+    for (let i = 0; i < b.numColliders(); i++) b.collider(i).setEnabled(true);
     b.setTranslation({ x: spot[0], y: 1.2, z: spot[1] }, true);
     b.setNextKinematicTranslation({ x: spot[0], y: 1.2, z: spot[1] });
   }

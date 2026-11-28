@@ -1,7 +1,7 @@
 import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation } from './geom.ts';
 import { assemblePolygons } from './multipolygon.ts';
 import { Projection } from './projection.ts';
-import { areaKind, buildingHeights, buildingKind, LEFT_HAND_TRAFFIC, parseColour, roadInfo } from './tags.ts';
+import { areaKind, waterClass, buildingHeights, buildingKind, LEFT_HAND_TRAFFIC, parseColour, roadInfo } from './tags.ts';
 import type {
   Area,
   Building,
@@ -67,7 +67,13 @@ export function buildWorld(
     const kind = areaKind(tags);
     if (!kind || outer.length < 3) return;
     if (!ringTouchesBox(outer, keep)) return;
-    areas.push({ id, kind, outer: withOrientation(outer, true), holes: holes.map((h) => withOrientation(h, false)) });
+    areas.push({
+      id,
+      kind,
+      outer: withOrientation(outer, true),
+      holes: holes.map((h) => withOrientation(h, false)),
+      ...(kind === 'water' ? { water: waterClass(tags) } : {}),
+    });
   };
 
   for (const el of data.elements) {

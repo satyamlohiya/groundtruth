@@ -58,6 +58,8 @@ export const runtime = {
   vehicles: new Map<number, VehicleHandle>(),
   heli: null as HeliHandle | null,
   bikes: new Map<number, BikeHandle>(),
+  /** Parked cars near the player (static scenery until you get into one). */
+  parked: [] as { key: string; p: [number, number]; yaw: number; file: string; color: string; model: import('./store').CarModel }[],
   npcs: new Map<number, NpcCarState>(),
   /** What the camera follows and where it is (world space). */
   focus: new Vector3(),

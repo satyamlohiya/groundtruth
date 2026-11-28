@@ -1,5 +1,5 @@
 import earcut from 'earcut';
-import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial, type IUniform } from 'three';
+import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial } from 'three';
 import { hash01, type Area, type World } from '@groundtruth/osm';
 import { attachTextures, TEX, TEX_BUMP_GLSL, TEX_GLSL } from './textures';
 
@@ -185,37 +185,5 @@ export function createGroundMaterial(defaultPattern: number, baseColor?: string)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TEX_BUMP_GLSL}`);
   };
   m.customProgramCacheKey = () => `ground-tex-${defaultPattern}-${baseColor ?? 'vc'}`;
-  return m;
-}
-
-export const waterUniforms: { uTime: IUniform<number> } = { uTime: { value: 0 } };
-
-/** Water: dark, glossy, with moving ripples that pick up the environment reflections. */
-export function createWaterMaterial() {
-  const m = new MeshStandardMaterial({ color: '#244e66', roughness: 0.06, metalness: 0.15, depthWrite: false });
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = waterUniforms.uTime;
-    WORLD_POS_VERTEX(shader);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float uTime;`)
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-{
-  vec2 p = vWorldPos.xz;
-  float e = 0.8;
-  float h0 = gNoise(p * 0.12 + vec2(uTime * 0.12, uTime * 0.07)) + 0.5 * gNoise(p * 0.4 - vec2(uTime * 0.2, -uTime * 0.12));
-  float hx = gNoise((p + vec2(e, 0.0)) * 0.12 + vec2(uTime * 0.12, uTime * 0.07)) + 0.5 * gNoise((p + vec2(e, 0.0)) * 0.4 - vec2(uTime * 0.2, -uTime * 0.12));
-  float hz = gNoise((p + vec2(0.0, e)) * 0.12 + vec2(uTime * 0.12, uTime * 0.07)) + 0.5 * gNoise((p + vec2(0.0, e)) * 0.4 - vec2(uTime * 0.2, -uTime * 0.12));
-  vec3 wn = normalize(vec3(-(hx - h0) * 0.35, 1.0, -(hz - h0) * 0.35));
-  normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
-}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>\ndiffuseColor.rgb *= 0.85 + gFbm(vWorldPos.xz * 0.02) * 0.3;`,
-      );
-  };
-  m.customProgramCacheKey = () => 'water-v1';
   return m;
 }

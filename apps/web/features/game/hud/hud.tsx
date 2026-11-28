@@ -777,6 +777,18 @@ const CAR_CREDITS = [
     url: 'https://sketchfab.com/3d-models/milano-95-low-poly-model-122a22d210234596ad23623588d0d166',
   },
   {
+    title: "Lightbody Lifted '85 - Low poly model",
+    author: 'Daniel Zhabotinsky',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/lightbody-lifted-85-low-poly-model-67beae18c3d24be68f9c8f0ec382d8e3',
+  },
+  {
+    title: "Doutrive '78 - Low poly model",
+    author: 'Daniel Zhabotinsky',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/doutrive-78-low-poly-model-30700a84311c4bea9ef722f0773ce92a',
+  },
+  {
     title: "Lasley '67 - Low poly model",
     author: 'Daniel Zhabotinsky',
     licence: 'CC BY 4.0',
@@ -882,16 +894,40 @@ const PROP_CREDITS = [
     url: 'https://sketchfab.com/3d-models/classic-bicycle-lowpoly-game-ready-da6507928c0c4a5c8776008cdb9f747e',
   },
   {
-    title: 'Vespa px125',
-    author: 'alban',
+    title: 'Vino (scooter)',
+    author: 'minghauLoh',
     licence: 'CC BY 4.0',
-    url: 'https://sketchfab.com/3d-models/vespa-px125-d8d0022e70d048b4a87f7248655f73bf',
+    url: 'https://sketchfab.com/3d-models/vino-2205f4e69bc64df3aab03c71ab9d7492',
   },
   {
-    title: 'BMW bike',
-    author: 'Aferar',
+    title: 'Honda CB 750 F Super Sport 1970',
+    author: 'Alex.Ka.',
     licence: 'CC BY 4.0',
-    url: 'https://sketchfab.com/3d-models/bmw-bike-65ab5d6881b3480d996d0ec71af5038f',
+    url: 'https://sketchfab.com/3d-models/honda-cb-750-f-super-sport-1970-f121301624174b179ca4d50158797b03',
+  },
+  {
+    title: 'Honda NR750 1994',
+    author: 'comrade1280',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/honda-nr750-1994-89a79e0a3c334b23830561961f9644c8',
+  },
+  {
+    title: 'Harley-Davidson Seventy-Two HD FXT 2015',
+    author: 'Alex.Ka.',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/harley-davidson-seventy-two-hd-fxt-2015-15e67a3076494bb99ba7504c9913ceb5',
+  },
+  {
+    title: 'Z1000 2014',
+    author: 'EmanuelRestrepoVelez',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/z1000-2014-70cecfa5568347428c5ad72e9a156be9',
+  },
+  {
+    title: 'Worn Out Old School Vespa',
+    author: 'Jakob_Forseth',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/worn-out-old-school-vespa-358a77040c53419b9bb50c462a160e6f',
   },
   {
     title: 'Garden Urn',
@@ -1055,7 +1091,7 @@ function Credits() {
           <section>
             <h3 className="mb-1 font-semibold">Textures and icons</h3>
             <p className="text-muted-foreground">
-              Generated locally with Z-Image Turbo; icons from BetaIcons.
+              Generated locally with Z-Image Turbo; icons from BetaIcons. Water normal map from the three.js examples (MIT).
             </p>
           </section>
         </div>

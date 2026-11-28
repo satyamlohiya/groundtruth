@@ -1,4 +1,4 @@
-import { area, BuildingIndex, centroid, closestOnSegment, COVERAGE_CELL, hash01, pointInRing, polylineLength, sampleAt, sidewalkWidth, type Road, type Vec2, type World } from '@groundtruth/osm';
+import { area, BuildingIndex, centroid, closestOnSegment, COVERAGE_CELL, hash01, pointInRing, polylineLength, sampleAt, roadSidewalk, type Road, type Vec2, type World } from '@groundtruth/osm';
 import type { Signals } from '../../signals';
 import { signFace } from './sign-faces';
 
@@ -63,7 +63,7 @@ class RoadIndex {
             const k = `${x},${z}`;
             let list = this.grid.get(k);
             if (!list) this.grid.set(k, (list = []));
-            list.push({ a, b, hw, sw: sidewalkWidth(r.width), oneway: r.oneway });
+            list.push({ a, b, hw, sw: roadSidewalk(r), oneway: r.oneway });
           }
         }
       }
@@ -306,7 +306,7 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     const len = polylineLength(r.points);
     if (len < 15) continue;
     const hw = r.width / 2;
-    const sw = sidewalkWidth(r.width);
+    const sw = roadSidewalk(r);
     const major = r.kind === 'primary' || r.kind === 'secondary' || r.kind === 'trunk';
     const seed = Math.abs(r.id) % 100000;
 

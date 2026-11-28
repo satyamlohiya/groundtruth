@@ -9,7 +9,29 @@ import { trackedGltf } from '../load-progress';
  * public/models/props/<kind>.glb, real size in metres, origin at the foot, facing +x like the
  * procedural props (lamp arm along +x, bench / shelter backs on -x, two-wheelers' long side along x). Credits: public/models/CREDITS.md.
  */
-export const PROP_KINDS = ['lamp', 'bench', 'bin', 'bin-wood', 'bin-litter', 'bin-post', 'hydrant', 'shelter', 'bicycle', 'scooter', 'motorbike', 'planter', 'statue', 'fountain'] as const;
+export const PROP_KINDS = [
+  'lamp', 'bench', 'bin', 'bin-wood', 'bin-litter', 'bin-post', 'hydrant', 'shelter', 'bicycle',
+  'scooter', 'scooter-2', 'motorbike', 'motorbike-2', 'motorbike-3', 'motorbike-4',
+  'planter', 'statue', 'fountain',
+] as const;
+/**
+ * Bike models per kind (Honda CB 750 / NR750, Harley Seventy-Two, Kawasaki Z1000; Yamaha Vino,
+ * Vespa). Each parked bike picks one by its position, and you ride the one you got on.
+ */
+export const BIKE_VARIANTS = {
+  motorbike: ['motorbike', 'motorbike-2', 'motorbike-3', 'motorbike-4'],
+  scooter: ['scooter', 'scooter-2'],
+} as const satisfies Record<string, readonly PropKind[]>;
+export type BikeVariant = (typeof BIKE_VARIANTS)[keyof typeof BIKE_VARIANTS][number];
+
+/** The model of the bike parked at `p`, among those that loaded (stable for a spot). */
+export function bikeVariant(kind: keyof typeof BIKE_VARIANTS, p: readonly [number, number], loaded?: Partial<Record<PropKind, unknown>> | null): BikeVariant {
+  const all: readonly BikeVariant[] = BIKE_VARIANTS[kind];
+  const list = loaded ? all.filter((v) => loaded[v]) : all;
+  const pick = list.length ? list : all;
+  const h = Math.abs(Math.floor(p[0] * 7.31) * 73856093 ^ Math.floor(p[1] * 7.31) * 19349663) % 1000;
+  return pick[h % pick.length]!;
+}
 /** Litter-bin designs, mixed per neighbourhood. */
 export const BIN_KINDS = ['bin', 'bin-wood', 'bin-litter', 'bin-post'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
@@ -81,6 +103,9 @@ export function loadPropModels() {
   })();
   return cache;
 }
+
+/** The loaded models outside React (null while loading). */
+export const propModelsLoaded = () => loaded;
 
 /** Loaded prop models, or null while loading (procedural props are drawn meanwhile). */
 export function usePropModels() {

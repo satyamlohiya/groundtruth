@@ -14,6 +14,8 @@ Modified versions of the CC-BY-NC-SA models below are shared under the same lice
 | police-ferrari-f40.glb | [1987 Ferrari F40 - Patrol](https://sketchfab.com/3d-models/1987-ferrari-f40-patrol-f0f9c39aafd24e6bb36e225ed10688a4) | [Ddiaz Design](https://sketchfab.com/ddiaz-design) | CC BY-NC-SA 4.0 |
 | van-hiace-ambulance.glb | Toyota HiAce Ambulance | **unknown: add the Sketchfab link and author** | **unknown: check before publishing** |
 | hatch-milano-95.glb | [Milano '95 - Low poly model](https://sketchfab.com/3d-models/milano-95-low-poly-model-122a22d210234596ad23623588d0d166) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| van-lightbody-85.glb | [Lightbody Lifted '85 - Low poly model](https://sketchfab.com/3d-models/lightbody-lifted-85-low-poly-model-67beae18c3d24be68f9c8f0ec382d8e3) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
+| sport-doutrive-78.glb | [Doutrive '78 - Low poly model](https://sketchfab.com/3d-models/doutrive-78-low-poly-model-30700a84311c4bea9ef722f0773ce92a) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
 | hatch-lasley-67.glb | [Lasley '67 - Low poly model](https://sketchfab.com/3d-models/lasley-67-low-poly-model-1269720ec7b84c899eac77c1d325141e) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
 | hatch-fiat-punto.glb | [(FREE) 1995 Fiat Punto GT](https://sketchfab.com/3d-models/free-1995-fiat-punto-gt-48db6facb4b64e99b60f36b8c01185e1) | [Lionsharp Studios](https://sketchfab.com/lionsharp) | CC BY 4.0 |
 | sedan-kiri-86.glb | [Kiri '86 - Low poly model](https://sketchfab.com/3d-models/kiri-86-low-poly-model-5c17c582ef9549798f694b660feea42a) | [Daniel Zhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 |
@@ -37,8 +39,12 @@ Files in props/. Scaled, re-oriented, decimated and with smaller textures.
 | hydrant.glb | [Fire Hydrant](https://sketchfab.com/3d-models/fire-hydrant-d012d05e8bca49928a2944e043d93fb7) | [TraianDumbrava](https://sketchfab.com/TraianDumbrava) | CC BY 4.0 |
 | shelter.glb | [Standard Bus Stop](https://sketchfab.com/3d-models/standard-bus-stop-32cc4c5f6aa147acabdb173e2d2373fa) | [Pukka Films](https://sketchfab.com/pukkafilms) | CC BY 4.0 |
 | bicycle.glb | [Classic Bicycle \| LowPoly \| Game ready](https://sketchfab.com/3d-models/classic-bicycle-lowpoly-game-ready-da6507928c0c4a5c8776008cdb9f747e) | [by__Rx](https://sketchfab.com/by__Rx) | CC BY 4.0 |
-| scooter.glb | [Vespa px125](https://sketchfab.com/3d-models/vespa-px125-d8d0022e70d048b4a87f7248655f73bf) | [alban](https://sketchfab.com/alban) | CC BY 4.0 |
-| motorbike.glb | [BMW bike](https://sketchfab.com/3d-models/bmw-bike-65ab5d6881b3480d996d0ec71af5038f) | [Aferar](https://sketchfab.com/agsaferar3) | CC BY 4.0 |
+| scooter.glb | [Vino](https://sketchfab.com/3d-models/vino-2205f4e69bc64df3aab03c71ab9d7492) | [minghauLoh](https://sketchfab.com/minghau) | CC BY 4.0 |
+| motorbike.glb | [Honda CB 750 F Super Sport 1970](https://sketchfab.com/3d-models/honda-cb-750-f-super-sport-1970-f121301624174b179ca4d50158797b03) | [Alex.Ka.](https://sketchfab.com/Alex.Ka.) | CC BY 4.0 |
+| motorbike-2.glb | [Honda NR750 1994](https://sketchfab.com/3d-models/honda-nr750-1994-89a79e0a3c334b23830561961f9644c8) | [comrade1280](https://sketchfab.com/comrade1280) | CC BY 4.0 |
+| motorbike-3.glb | [Harley-Davidson Seventy-Two HD FXT 2015](https://sketchfab.com/3d-models/harley-davidson-seventy-two-hd-fxt-2015-15e67a3076494bb99ba7504c9913ceb5) | [Alex.Ka.](https://sketchfab.com/Alex.Ka.) | CC BY 4.0 |
+| motorbike-4.glb | [Z1000 2014](https://sketchfab.com/3d-models/z1000-2014-70cecfa5568347428c5ad72e9a156be9) | [EmanuelRestrepoVelez](https://sketchfab.com/EmanuelRestrepoVelez) | CC BY 4.0 |
+| scooter-2.glb | [Worn Out Old School Vespa](https://sketchfab.com/3d-models/worn-out-old-school-vespa-358a77040c53419b9bb50c462a160e6f) | [Jakob_Forseth](https://sketchfab.com/Jakob_Forseth) | CC BY 4.0 |
 | planter.glb | [Garden Urn](https://sketchfab.com/3d-models/garden-urn-c0c7f5fa24704a23b0f3cbdd689b8176) | [Lyskilde](https://sketchfab.com/longtail) | CC BY 4.0 |
 | statue.glb | [The statue of St. Jan Nepomucký](https://sketchfab.com/3d-models/the-statue-of-st-jan-nepomucky-6b559515f88449138a9366d22b0ccaed) | [3dhdscan](https://sketchfab.com/3dhdscan) | CC BY 4.0 |
 | fountain.glb | [Outdoor two-tier stone fountain](https://sketchfab.com/3d-models/outdoor-two-tier-stone-fountain-ef997f4900bf40c2a81445fd18056f8d) | [AlejandroCossi](https://sketchfab.com/AlejandroCossi) | CC BY 4.0 |

@@ -1,5 +1,5 @@
 import { hash01 } from './geom.ts';
-import type { AreaKind, BuildingKind, RoadKind } from './types.ts';
+import type { AreaKind, BuildingKind, RoadKind, WaterClass } from './types.ts';
 
 type Tags = Record<string, string>;
 
@@ -157,6 +157,9 @@ interface RoadSpec {
  */
 export const sidewalkWidth = (width: number) => Math.min(1.9, Math.max(1.2, width * 0.17));
 
+/** A road's pavement width per side: measured from its street when known, else from its width. */
+export const roadSidewalk = (r: { width: number; sidewalkWidth?: number }) => r.sidewalkWidth ?? sidewalkWidth(r.width);
+
 const ROADS: Record<string, RoadSpec> = {
   motorway: { kind: 'motorway', width: 14, lanes: 4, speedKmh: 100, drivable: true, sidewalk: false },
   motorway_link: { kind: 'motorway', width: 7, lanes: 1, speedKmh: 60, drivable: true, sidewalk: false },
@@ -223,6 +226,16 @@ export function roadInfo(tags: Tags): RoadInfo | undefined {
   const maxspeed = parseNum(tags.maxspeed);
   const kmh = maxspeed ? (/mph/i.test(tags.maxspeed ?? '') ? maxspeed * 1.609 : maxspeed) : spec.speedKmh;
   return { ...spec, oneway, speed: kmh / 3.6 };
+}
+
+/** Sea, lake, river or pool for a water area's tags (undefined when the tags don't say). */
+export function waterClass(tags: Tags): WaterClass | undefined {
+  const w = tags.water ?? '';
+  if (['sea', 'ocean', 'bay', 'strait', 'lagoon'].includes(w) || tags.natural === 'bay' || tags.place === 'sea' || tags.place === 'ocean') return 'sea';
+  if (['river', 'canal', 'stream', 'oxbow', 'ditch', 'drain', 'lock', 'dock', 'moat'].includes(w) || tags.waterway === 'riverbank' || tags.waterway === 'dock') return 'river';
+  if (['lake', 'reservoir', 'pond', 'basin', 'lagoon'].includes(w) || tags.landuse === 'reservoir' || tags.landuse === 'basin') return 'lake';
+  if (w === 'swimming_pool' || w === 'fountain' || w === 'reflecting_pool' || tags.leisure === 'swimming_pool') return 'pool';
+  return undefined;
 }
 
 /** Area kind for a closed way / multipolygon, or undefined if we don't draw it. */

@@ -14,6 +14,9 @@
 - assets/incoming/heli/helicopter.glb -> public/models/vehicles/helicopter.glb
   Three meshes: "body", "rotor_main" (origin at the hub, spins about Y) and "rotor_tail" (origin at
   its hub, spins about Z). Nose along +X, skids at y = 0, real size (metres).
+- assets/incoming/boats/<kind>.glb (BOATS table) -> public/models/boats/<kind>.glb
+  Real length, bow along +X (narrower end, or the table's turn), centred, waterline at y = 0
+  (hull bottom at -draft). One mesh, decimated.
 - assets/incoming/characters/*.fbx (Mixamo, "With Skin") and animations/*.fbx ("Without Skin")
   -> public/models/people/<name>.glb with every animation as a named clip (walk, run, idle, ...).
 """
@@ -36,7 +39,7 @@ ONLY = [w for w in argv[2].split(",") if w] if len(argv) > 2 else []
 def wanted(f):
     return not ONLY or any(w in f for w in ONLY)
 CAR_LENGTH = 4.4
-MAX_TRIS = 25000
+MAX_TRIS = 60000  # cars: detailed enough up close (the player's own car fills the screen)
 
 
 def reset():
@@ -391,7 +394,7 @@ def convert_car(path):
         for o in objs:
             m = o.modifiers.new("decimate", "DECIMATE")
             m.ratio = ratio
-    shrink_images()
+    shrink_images(2048)
     name = os.path.splitext(os.path.basename(path))[0].lower().replace(" ", "-")
     export(os.path.join(OUT, "cars", f"{name}.glb"))
     print(f"car {name}: {tris} tris -> scale {s:.3f}")
@@ -507,8 +510,15 @@ PROPS = {
     "shelter": (2.7, 6000, True, "mid-x", 180),
     # Parked two-wheelers: "long+x" lays the long side (wheel to wheel) along X.
     "bicycle": (1.05, 4000, False, "long+x"),
-    "scooter": (1.15, 5000, False, "long+x"),
-    "motorbike": (1.1, 6000, False, "long+x"),
+    # Rideable: seen up close, so far more detail than the street furniture.
+    # The game expects bikes with the front towards -x (motorbike.tsx MODEL_YAW turns them round).
+    "scooter": (1.15, 30000, False, "long+x", 180),
+    "motorbike": (1.1, 40000, False, "long+x", 180),
+    # More bikes (variants of the two kinds, picked per parked bike).
+    "motorbike-2": (1.15, 40000, False, "long+x", 180),
+    "motorbike-3": (1.1, 40000, False, "long+x", 180),
+    "motorbike-4": (1.1, 40000, False, "long+x"),
+    "scooter-2": (1.1, 30000, False, "long+x", 180),
     # Squares and parks.
     # Photo scans: one per square, so they can keep more detail.
     "statue": (4.2, 16000, False, None),
@@ -525,6 +535,8 @@ PROPS = {
 PROP_DROP = {
     # The fountain comes with an underground well chamber and a 9 m paved disc around it.
     "fountain": ("well_building", "well_door", "well_step", "groundplate"),
+    # The Honda NR750 sits on a 7 m showroom floor.
+    "motorbike-2": ("floor_floor",),
 }
 
 
@@ -584,10 +596,79 @@ def convert_prop(path):
     s = height / max(h, 1e-6)
     transform(mathutils.Matrix.Scale(s, 4))
     tris = decimate_to(max_tris)
-    shrink_images(512)
+    shrink_images(1024 if name.startswith(("motorbike", "scooter")) else 512)
     export(os.path.join(OUT, "props", f"{name}.glb"))
     lo, hi = bb(pts())
     print(f"prop {name}: {tris} tris, size {tuple(round(v, 2) for v in (hi - lo))} m")
+
+
+# Boats: name -> (length m, draft m, max triangles, texture px, extra turn degrees or None = auto bow).
+BOATS = {
+    "speedboat": (8.2, 0.35, 16000, 1024, None),
+    "motoryacht": (13.0, 0.8, 12000, 1024, None),
+    "sailboat": (11.0, 1.4, 10000, 1024, None),
+    "yacht": (42.0, 2.0, 20000, 1024, None),
+    "ferry": (34.0, 1.3, 10000, 1024, None),
+    "barge": (75.0, 2.0, 14000, 1024, None),
+    "cargo": (135.0, 6.5, 24000, 1024, None),
+    "cruise": (230.0, 7.0, 30000, 2048, None),
+}
+
+
+def convert_boat(path):
+    import mathutils
+
+    name = os.path.splitext(os.path.basename(path))[0].lower()
+    if name not in BOATS:
+        print(f"boat {name}: not in BOATS, skipped")
+        return
+    length, draft, max_tris, px, turn = BOATS[name]
+    reset()
+    import_any(unzip_if_needed(path))
+    bpy.context.scene.frame_set(0)
+    join_all_meshes()
+    o = meshes()[0]
+    me = o.data
+
+    def transform(m):
+        me.transform(m)
+        me.update()
+
+    def bb():
+        xs = [v.co.x for v in me.vertices]
+        ys = [v.co.y for v in me.vertices]
+        zs = [v.co.z for v in me.vertices]
+        return mathutils.Vector((min(xs), min(ys), min(zs))), mathutils.Vector((max(xs), max(ys), max(zs)))
+
+    lo, hi = bb()
+    # Length along X (Blender X = game +x; Blender Z is up).
+    if (hi.y - lo.y) > (hi.x - lo.x):
+        transform(mathutils.Matrix.Rotation(math.pi / 2, 4, "Z"))
+    lo, hi = bb()
+    c = (lo + hi) / 2
+    transform(mathutils.Matrix.Translation((-c.x, -c.y, -lo.z)))
+    lo, hi = bb()
+    L = hi.x - lo.x
+    if turn is None:
+        # Bow = the end whose hull is narrower in the lower third (sterns are wide and flat).
+        h = hi.z - lo.z
+
+        def width(sign):
+            ys = [v.co.y for v in me.vertices if sign * v.co.x > L * 0.42 and v.co.z < lo.z + h * 0.35]
+            return (max(ys) - min(ys)) if ys else 0.0
+
+        if width(1) > width(-1):
+            transform(mathutils.Matrix.Rotation(math.pi, 4, "Z"))
+    elif turn:
+        transform(mathutils.Matrix.Rotation(math.radians(turn), 4, "Z"))
+    s = length / L
+    transform(mathutils.Matrix.Scale(s, 4))
+    transform(mathutils.Matrix.Translation((0, 0, -draft)))
+    tris = decimate_to(max_tris)
+    shrink_images(px)
+    export(os.path.join(OUT, "boats", f"{name}.glb"))
+    lo, hi = bb()
+    print(f"boat {name}: {tris} tris, size {tuple(round(v, 1) for v in (hi - lo))} m")
 
 
 def convert_heli(path):
@@ -742,6 +823,14 @@ for f in sorted(os.listdir(props_dir)) if os.path.isdir(props_dir) else []:
             convert_prop(os.path.join(props_dir, f))
         except Exception as e:
             print(f"prop {f} failed: {e}")
+
+boats_dir = os.path.join(IN, "boats")
+for f in sorted(os.listdir(boats_dir)) if os.path.isdir(boats_dir) else []:
+    if os.path.splitext(f)[1].lower() in (".glb", ".gltf", ".fbx", ".obj", ".zip") and wanted(f):
+        try:
+            convert_boat(os.path.join(boats_dir, f))
+        except Exception as e:
+            print(f"boat {f} failed: {e}")
 
 heli_dir = os.path.join(IN, "heli")
 for f in sorted(os.listdir(heli_dir)) if os.path.isdir(heli_dir) else []:

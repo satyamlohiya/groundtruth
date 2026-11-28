@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Quaternion, Vector3 } from 'three';
-import { polylineLength, sampleAt, sidewalkWidth, type Road, type World } from '@groundtruth/osm';
+import { polylineLength, sampleAt, roadSidewalk, type Road, type World } from '@groundtruth/osm';
 import { runtime } from '../runtime';
 import { groundY } from '../terrain';
 import { useGame } from '../store';
@@ -74,7 +74,7 @@ export function Pedestrians({ world }: { world: World }) {
         .map((r) => ({
           road: r,
           length: polylineLength(r.points),
-          lanes: r.sidewalk ? [-(r.width / 2 + sidewalkWidth(r.width) / 2), r.width / 2 + sidewalkWidth(r.width) / 2] : [-r.width / 4, r.width / 4],
+          lanes: r.sidewalk ? [-(r.width / 2 + roadSidewalk(r) / 2), r.width / 2 + roadSidewalk(r) / 2] : [-r.width / 4, r.width / 4],
         }))
         .filter((w) => w.length > 12),
     [world],

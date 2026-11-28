@@ -19,6 +19,8 @@ export interface BoxShape {
   hy: number;
   hz: number;
   yaw: number;
+  /** Ground height under it (default 0). */
+  y?: number;
 }
 
 export function mergedColliders(posts: PostShape[], boxes: BoxShape[] = []): { vertices: Float32Array; indices: Uint32Array } | null {
@@ -67,7 +69,8 @@ export function mergedColliders(posts: PostShape[], boxes: BoxShape[] = []): { v
     const base = vi / 3;
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
-    for (const y of [0, b.hy * 2]) {
+    const y0 = b.y ?? 0;
+    for (const y of [y0, y0 + b.hy * 2]) {
       for (const [lx, lz] of [
         [-b.hx, -b.hz],
         [b.hx, -b.hz],

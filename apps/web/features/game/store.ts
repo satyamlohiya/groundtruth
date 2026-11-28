@@ -12,6 +12,8 @@ export interface VehicleSpawn {
   heading: number;
   color: string;
   model: CarModel;
+  /** Exact car model file (a parked car you got into keeps its look). */
+  file?: string;
 }
 
 export type CarModel = 'sedan' | 'hatch' | 'van' | 'taxi' | 'sport';
@@ -23,6 +25,8 @@ export interface BikeSpawn {
   /** Yaw, as VehicleSpawn.heading. */
   heading: number;
   model: BikeModel;
+  /** Which 3D model (scene/prop-models.ts BIKE_VARIANTS); the kind's first one if unset. */
+  variant?: string;
 }
 
 export type BikeModel = 'motorbike' | 'scooter';
@@ -68,6 +72,8 @@ interface GameState {
   mode: Mode;
   vehicleId: number | null;
   vehicles: VehicleSpawn[];
+  /** Parked cars (scene/parked-cars.tsx) that became drivable vehicles: keys of their spots. */
+  parkedTaken: string[];
   /** Rideable motorbikes / scooters, and the one you're riding (mode 'bike'). */
   bikes: BikeSpawn[];
   bikeId: number | null;
@@ -146,6 +152,7 @@ export const useGame = create<GameState>()(
       mode: 'foot',
       vehicleId: null,
       vehicles: [],
+      parkedTaken: [],
       bikes: [],
       bikeId: null,
       nextVehicleId: 1,

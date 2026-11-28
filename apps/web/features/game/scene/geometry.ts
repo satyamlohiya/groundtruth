@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import { BufferAttribute, BufferGeometry, Color } from 'three';
-import { hash01, offsetPolyline, sidewalkWidth, type Area, type Building, type Road, type Vec2 } from '@groundtruth/osm';
+import { hash01, offsetPolyline, roadSidewalk, type Area, type Building, type Road, type Vec2 } from '@groundtruth/osm';
 
 /* ------------------------------------------------------------------ */
 /* Buildings                                                           */
@@ -614,7 +614,7 @@ export function buildRoads(roads: Road[], maxSegment?: number): RoadMeshes {
       under.ribbon(r.points, hw, SURFACE.dirt, true);
       continue;
     }
-    if (r.sidewalk) under.ribbon(r.points, hw + sidewalkWidth(r.width), SURFACE.sidewalk, true);
+    if (r.sidewalk) under.ribbon(r.points, hw + roadSidewalk(r), SURFACE.sidewalk, true);
     const lanes = Math.min(8, r.lanes);
     const code = SURFACE.asphalt + 10 * lanes + (r.oneway ? 100 : 0);
     over.ribbon(r.points, hw, code, true, ends(road));

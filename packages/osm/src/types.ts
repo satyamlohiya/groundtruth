@@ -70,6 +70,8 @@ export interface Road {
   drivable: boolean;
   /** Road gets a sidewalk strip on both sides. */
   sidewalk: boolean;
+  /** Pavement width per side (m) when measured from the street (see fitRoadsToStreets); else by width. */
+  sidewalkWidth?: number;
   /** Speed limit in m/s (tagged or by kind). */
   speed: number;
   name?: string;
@@ -90,11 +92,16 @@ export type AreaKind =
   | 'industrial'
   | 'cemetery';
 
+/** What kind of water a water area is (from OSM `water=*` / the tiles' water class), when known. */
+export type WaterClass = 'sea' | 'lake' | 'river' | 'pool';
+
 export interface Area {
   id: number;
   kind: AreaKind;
   outer: Vec2[];
   holes: Vec2[][];
+  /** Water areas only: sea, lake, river or pool (undefined when the data doesn't say). */
+  water?: WaterClass;
 }
 
 export interface Place {

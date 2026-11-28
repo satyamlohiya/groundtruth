@@ -22,8 +22,12 @@ import { animateRide, Person, type PersonParts } from './models';
  * hit something hard. F gets on / off (see player.tsx).
  */
 
-/** Body origin above the ground (centre of the collider box). */
-export const BIKE_RIDE_Y = 0.6;
+/**
+ * Body origin above the ground where the bike actually rests: the collider's bottom is 0.45 below
+ * the origin and the character controller keeps a 0.04 gap. (It was 0.6, which drew the model
+ * ~11 cm too low: tyres sunk into the road.)
+ */
+export const BIKE_RIDE_Y = 0.49;
 /** How close you need to be to get on. */
 export const BIKE_RANGE = 3;
 
@@ -59,7 +63,8 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
   const kcc = useRef<KinematicCharacterController | null>(null);
   const { world, rapier } = useRapier();
   const models = usePropModels();
-  const model = models?.[spawn.model];
+  // The model of the bike you got on (variants per kind), else the kind's default.
+  const model = models?.[(spawn.variant ?? spawn.model) as keyof typeof models] ?? models?.[spawn.model];
   const riding = useGame((s) => s.mode === 'bike' && s.bikeId === spawn.id);
   const character = useGame((s) => s.character);
   const parts = useMemo<PersonParts>(() => ({ root: null, legL: null, legR: null, armL: null, armR: null }), []);

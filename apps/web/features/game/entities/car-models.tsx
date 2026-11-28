@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Box3, Color, MeshStandardMaterial, type Material, type Mesh, type Object3D } from 'three';
+import { Box3, Color, MeshPhysicalMaterial, MeshStandardMaterial, type Material, type Mesh, type Object3D } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BASE } from '@/lib/site';
 import { trackedGltf } from '../load-progress';
@@ -10,14 +10,15 @@ import type { CarModel } from '../store';
 
 /**
  * Realistic car bodies: Sketchfab models converted by tools/models (Blender) into
- * public/models/cars/*.glb (one merged mesh each, ~25k triangles, front facing +x, wheels
+ * public/models/cars/*.glb (one merged mesh each, up to ~60k triangles and 2048 px textures, front facing +x, wheels
  * included). Credits and licences: apps/web/public/models/CREDITS.md.
  */
 export const CAR_FILES: Record<CarModel | 'police', string[]> = {
   sedan: ['sedan-camry-2019', 'sedan-camry-2025', 'sedan-kiri-86', 'sedan-bmw-e30'],
   hatch: ['hatch-milano-95', 'hatch-lasley-67', 'hatch-fiat-punto'],
-  sport: ['sport-ferrari-f355', 'sport-libeccio-91'],
-  van: ['van-pickup-c10', 'van-hiace-ambulance'],
+  // sport-ferrari-f355 left out: its interior shows white patches through the windows.
+  sport: ['sport-libeccio-91', 'sport-doutrive-78'],
+  van: ['van-pickup-c10', 'van-hiace-ambulance', 'van-lightbody-85'],
   taxi: ['taxi-canyon-75', 'sedan-camry-2019'],
   police: ['police-bmw-m6', 'police-ferrari-f40'],
 };
@@ -61,16 +62,28 @@ export function useCarModels(): Record<string, GLTF> | null {
   return models;
 }
 
-const paintCache = new Map<string, MeshStandardMaterial>();
+const paintCache = new Map<string, MeshPhysicalMaterial>();
+/**
+ * Real car paint: a metallic base under a glossy clear coat. The clear coat is a second, sharp
+ * reflection layer on top of the softer coloured one, which is what makes paint read as paint
+ * (and not plastic) in the sun and under street lights.
+ */
 function repaint(base: Material, color: string): Material {
   const key = `${base.uuid}:${color}`;
   let m = paintCache.get(key);
   if (!m) {
-    m = (base as MeshStandardMaterial).clone();
-    m.color = new Color(color);
-    // Car paint: glossy clear coat look.
-    m.roughness = Math.min(m.roughness ?? 0.4, 0.35);
-    m.metalness = Math.max(m.metalness ?? 0, 0.35);
+    const b = base as MeshStandardMaterial;
+    m = new MeshPhysicalMaterial({
+      name: b.name,
+      color: new Color(color),
+      normalMap: b.normalMap,
+      aoMap: b.aoMap,
+      roughness: 0.38,
+      metalness: 0.55,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.25,
+    });
     paintCache.set(key, m);
   }
   return m;
@@ -86,11 +99,28 @@ function hash(s: string) {
  * A car body for (model, colour): cloned scene sharing geometry, paint recoloured, positioned so
  * its wheels sit on the ground in the game's chassis frame (origin = chassis centre).
  */
-export function useCarBody(models: Record<string, GLTF> | null, model: CarModel | 'police', color: string, rideHeight: number) {
+/** The colour of a model's own paint (its first plain paint material), e.g. for a parked car. */
+export function paintColourOf(gltf: GLTF): string {
+  let out = '#9aa0a6';
+  gltf.scene.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || out !== '#9aa0a6') return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const sm = m as MeshStandardMaterial;
+      if (PAINT.test(m.name) && !sm.map && sm.color) {
+        out = `#${sm.color.getHexString()}`;
+        break;
+      }
+    }
+  });
+  return out;
+}
+
+export function useCarBody(models: Record<string, GLTF> | null, model: CarModel | 'police', color: string, rideHeight: number, forceFile?: string) {
   return useMemo(() => {
     if (!models) return null;
     const files = CAR_FILES[model].filter((f) => models[f]);
-    const file = files[hash(color + model) % Math.max(1, files.length)];
+    const file = forceFile && models[forceFile] ? forceFile : files[hash(color + model) % Math.max(1, files.length)];
     const gltf = file ? models[file] : undefined;
     if (!gltf) return null;
     const body: Object3D = gltf.scene.clone(true);
@@ -110,5 +140,5 @@ export function useCarBody(models: Record<string, GLTF> | null, model: CarModel 
     const box = new Box3().setFromObject(body);
     const scale = (CAR.halfLength * 2) / Math.max(box.max.x - box.min.x, 0.1);
     return { body, scale, offsetY: -rideHeight - box.min.y * scale };
-  }, [models, model, color, rideHeight]);
+  }, [models, model, color, rideHeight, forceFile]);
 }

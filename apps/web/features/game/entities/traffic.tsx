@@ -72,7 +72,8 @@ export function Traffic({ world }: { world: World }) {
   const laneOffset = (edge: GraphEdge) => {
     const hw = edge.width / 2;
     const oneway = edge.reverse === undefined;
-    const off = oneway ? Math.max(0, hw - 1.8) : Math.min(hw / 2, 1.9);
+    // One-way roads 9 m+ have cars parked along both kerbs (scene/parked-cars.tsx): keep clear of the right one.
+    const off = oneway ? Math.max(0, hw - 1.8 - (edge.width >= 9 ? 2.3 : 0)) : Math.min(hw / 2, 1.9);
     return off * side;
   };
 

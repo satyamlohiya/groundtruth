@@ -407,9 +407,9 @@ const RIDE_HEIGHT = 0.78;
  * Car body. Uses a realistic model (car-models.tsx) once loaded, the procedural body until then.
  * `police` picks the patrol-car models (their own livery).
  */
-export function CarBody({ color, model, police = false }: { color: string; model: CarModel; police?: boolean }) {
+export function CarBody({ color, model, police = false, file }: { color: string; model: CarModel; police?: boolean; file?: string }) {
   const cars = useCarModels();
-  const real = useCarBody(cars, police ? 'police' : model, color, RIDE_HEIGHT);
+  const real = useCarBody(cars, police ? 'police' : model, color, RIDE_HEIGHT, file);
   if (real) {
     return (
       <group position-y={real.offsetY} scale={real.scale}>

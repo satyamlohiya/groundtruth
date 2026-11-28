@@ -33,7 +33,7 @@ import { sharedUniforms } from './materials';
 import { layoutProps, type Placement, type SignPlacement } from './props/layout';
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
-import { BIN_KINDS, usePropModels, type PropKind, type PropModel } from './prop-models';
+import { BIKE_VARIANTS, BIN_KINDS, bikeVariant, usePropModels, type PropKind, type PropModel } from './prop-models';
 import { applyKnock, falling, isKnocked, isTaken, knock, knockState, KNOCK, parked, type KnockKind } from './props/knock';
 import { PROP_GROUPS } from '../groups';
 import { CAR } from '../entities/models';
@@ -328,8 +328,9 @@ export function StreetProps({ world }: { world: World }) {
       hydrant: modelParts(get('hydrant'), HYDRANT),
       shelter: modelParts(get('shelter'), SHELTER),
       bicycle: modelParts(get('bicycle'), []),
-      scooter: modelParts(get('scooter'), []),
-      motorbike: modelParts(get('motorbike'), []),
+      // Every bike model that loaded, per kind.
+      scooters: BIKE_VARIANTS.scooter.filter((k) => get(k)).map((k) => ({ kind: k, parts: modelParts(get(k), []) })),
+      motorbikes: BIKE_VARIANTS.motorbike.filter((k) => get(k)).map((k) => ({ kind: k, parts: modelParts(get(k), []) })),
       planter: modelParts(get('planter'), PLANTER),
       statue: modelParts(get('statue'), STATUE),
       fountain: modelParts(get('fountain'), FOUNTAIN),
@@ -343,6 +344,20 @@ export function StreetProps({ world }: { world: World }) {
     for (const b of layout.bins) out[Math.floor(hash01(Math.floor(b.p[0] / 150) * 7919 + Math.floor(b.p[1] / 150), 41) * n) % n]!.push(b);
     return out;
   }, [layout, sets]);
+  // Parked bikes grouped by model (the same choice as when you get on one).
+  const bikesByModel = useMemo(() => {
+    const group = (kind: keyof typeof BIKE_VARIANTS, list: Placement[]) => {
+      const out = new Map<string, Placement[]>();
+      for (const pl of list) {
+        const v = bikeVariant(kind, pl.p, models);
+        let l = out.get(v);
+        if (!l) out.set(v, (l = []));
+        l.push(pl);
+      }
+      return out;
+    };
+    return { scooter: group('scooter', layout.scooters), motorbike: group('motorbike', layout.motorbikes) };
+  }, [layout, models]);
   // Bumped when something is knocked over, so its collider goes too.
   const [knockVersion, setKnockVersion] = useState(0);
   const propColliders = useMemo(() => {
@@ -567,8 +582,12 @@ export function StreetProps({ world }: { world: World }) {
       <LodPropSet key={`shelter-${sets.shelter.length}`} model={sets.shelter} simple={SHELTER} items={layout.shelters} />
       <RealSigns signs={layout.signs} />
       <PropSet key={`bicycle-${sets.bicycle.length}`} parts={sets.bicycle} items={layout.bicycles} to={BIKE_DRAW_DISTANCE} />
-      <PropSet key={`scooter-${sets.scooter.length}`} parts={sets.scooter} items={layout.scooters} to={BIKE_DRAW_DISTANCE} />
-      <PropSet key={`motorbike-${sets.motorbike.length}`} parts={sets.motorbike} items={layout.motorbikes} to={BIKE_DRAW_DISTANCE} />
+      {sets.scooters.map(({ kind, parts }) => (
+        <PropSet key={`${kind}-${parts.length}`} parts={parts} items={bikesByModel.scooter.get(kind) ?? []} to={BIKE_DRAW_DISTANCE} />
+      ))}
+      {sets.motorbikes.map(({ kind, parts }) => (
+        <PropSet key={`${kind}-${parts.length}`} parts={parts} items={bikesByModel.motorbike.get(kind) ?? []} to={BIKE_DRAW_DISTANCE} />
+      ))}
       <LodPropSet key={`planter-${sets.planter.length}`} model={sets.planter} simple={PLANTER} items={layout.planters} />
       <PropSet key={`statue-${sets.statue.length}`} parts={sets.statue} items={layout.statues} />
       <PropSet key={`fountain-${sets.fountain.length}`} parts={sets.fountain} items={layout.fountains} />

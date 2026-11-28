@@ -286,7 +286,7 @@ export function Vehicle({ spawn }: { spawn: VehicleSpawn }) {
     >
       <ChassisCollider />
       <group ref={root}>
-        <CarBody color={wrecked ? '#1c1a19' : spawn.color} model={spawn.model} />
+        <CarBody color={wrecked ? '#1c1a19' : spawn.color} model={spawn.model} file={spawn.file} />
         {WHEELS.map((w, i) => (
           <Wheel
             key={i}

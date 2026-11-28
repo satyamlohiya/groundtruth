@@ -4,7 +4,8 @@ import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation }
 import { Projection } from './projection.ts';
 import { BuildingIndex, fitRoadsToBuildings, RoadClearance } from './spatial.ts';
 import { stitchRoads } from './stitch.ts';
-import { areaKind, LEFT_HAND_TRAFFIC, roadInfo, sidewalkWidth } from './tags.ts';
+import { areaKind, LEFT_HAND_TRAFFIC, roadInfo, roadSidewalk, waterClass } from './tags.ts';
+import { fitRoadsToStreets } from './fit.ts';
 import type { Building, Chunk, LatLon, Place, Poi, Rect, Vec2, World } from './types.ts';
 import { AREA_ORDER, buildGraph, scatterInAreas } from './world.ts';
 
@@ -275,7 +276,12 @@ function transportTags(p: Record<string, unknown>): Record<string, string> | und
 function areaTags(layer: string, p: Record<string, unknown>): Record<string, string> | undefined {
   const cls = String(p.class ?? '');
   const sub = String(p.subclass ?? '');
-  if (layer === 'water') return p.brunnel === 'tunnel' ? undefined : { natural: 'water' };
+  if (layer === 'water') {
+    if (p.brunnel === 'tunnel') return undefined;
+    // OpenMapTiles water class: ocean, lake, river, pond, dock, swimming_pool.
+    const water = { ocean: 'sea', lake: 'lake', pond: 'pond', river: 'river', dock: 'dock', swimming_pool: 'swimming_pool' }[cls];
+    return water ? { natural: 'water', water } : { natural: 'water' };
+  }
   if (layer === 'park') return cls === 'park' || cls === 'garden' ? { leisure: 'park' } : undefined;
   if (layer === 'landcover') {
     if (['park', 'garden', 'playground', 'recreation_ground', 'golf_course'].includes(sub)) return { leisure: 'park' };
@@ -525,7 +531,13 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
           } else {
             const kind = areaKind(tags!);
             if (!kind) continue;
-            areas.push({ id: f.id ?? synthetic++, kind, outer: withOrientation(outer, true), holes: holes.map((h) => withOrientation(h, false)) });
+            areas.push({
+              id: f.id ?? synthetic++,
+              kind,
+              outer: withOrientation(outer, true),
+              holes: holes.map((h) => withOrientation(h, false)),
+              ...(kind === 'water' ? { water: waterClass(tags!) } : {}),
+            });
           }
         }
         continue;
@@ -567,14 +579,26 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   }
   areas.sort((a, b) => AREA_ORDER.indexOf(a.kind) - AREA_ORDER.indexOf(b.kind));
   chunk.buildings = dedupeBuildings(buildings);
+  // Carriageways and pavements sized to the real street (before street trees are placed along them).
+  fitRoadsToStreets(roads, chunk.buildings);
 
   // Street trees: every ~14 m along the outer edge of sidewalks, kept out of buildings.
   const inRect = (q: Vec2) => q[0] >= rect.minX && q[0] <= rect.maxX && q[1] >= rect.minZ && q[1] <= rect.maxZ;
   const bindex = new BuildingIndex(buildings);
   fitRoadsToBuildings(roads, bindex);
+  /** A building within r m of q (trunk, or the ring of the crown around it). */
+  const nearBuilding = (q: Vec2, r: number) => {
+    if (bindex.contains(q)) return true;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (bindex.contains([q[0] + Math.cos(a) * r, q[1] + Math.sin(a) * r])) return true;
+    }
+    return false;
+  };
   for (const r of roads) {
     if (!r.sidewalk || r.kind === 'primary' || r.bridge) continue;
-    const off = r.width / 2 + sidewalkWidth(r.width) - 0.45; // tree pits at the back of the pavement
+    // Tree pits near the curb (as on real streets): the crown overhangs the road a little, never a facade.
+    const off = r.width / 2 + Math.min(1.1, roadSidewalk(r) * 0.45);
     let along = 7;
     const len = polylineLength(r.points);
     let segStart = 0;
@@ -593,7 +617,7 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
       for (const side of [-1, 1]) {
         if (hash01(Math.round(along * 10) + r.id * 7 + side, 3) > 0.55) continue;
         const q: Vec2 = [a[0] + (b[0] - a[0]) * t - dz * off * side, a[1] + (b[1] - a[1]) * t + dx * off * side];
-        if (!inRect(q) || bindex.contains(q)) continue;
+        if (!inRect(q) || nearBuilding(q, 2.8)) continue;
         trees.push(q);
       }
       along += 14;
@@ -602,7 +626,8 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   scatterInAreas(areas, trees, 2500, inRect);
   // Keep every tree off the carriageway (road widths are estimates) and away from junctions.
   const clearance = new RoadClearance(roads);
-  chunk.trees = trees.filter((q) => clearance.clear(q, 1.6, 9));
+  // ...and out of buildings (mapped trees and park scatter too: a trunk needs a little room).
+  chunk.trees = trees.filter((q) => clearance.clear(q, 1.6, 9) && !nearBuilding(q, 1.5));
   return chunk;
 }
 

@@ -12,8 +12,10 @@ import { useGame } from '../store';
 import { buildLandmarks, createLandmarkMaterial } from './landmark-geometry';
 import { runtime } from '../runtime';
 import { buildBuildings, buildLodBuildings, buildRoads } from './geometry';
-import { buildAreas, createGroundMaterial, createWaterMaterial, isUrban, waterUniforms } from './ground';
+import { buildAreas, createGroundMaterial, isUrban } from './ground';
+import { createWaterMaterial, trackWater, WaterReflection } from './water-surface';
 import { createBuildingMaterial, createLodBuildingMaterial, createRoadMaterial } from './materials';
+import { ParkedCars } from './parked-cars';
 import { StreetProps } from './props';
 import { Rooftops } from './rooftops';
 import { inZone, Landmarks, type HideZone } from './landmarks';
@@ -92,8 +94,7 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
     setShownKeys(keys);
   });
 
-  useFrame((_, dt) => {
-    waterUniforms.uTime.value += dt;
+  useFrame(() => {
     // The ground plane follows the player (snapped, so the shader pattern doesn't slide).
     ground.current?.position.set(Math.round(runtime.focus.x / 50) * 50, 0, Math.round(runtime.focus.z / 50) * 50);
   });
@@ -109,7 +110,9 @@ export function City({ world, chunks }: { world: World; chunks: Chunk[] }) {
       {details.map((d) => (
         <LandmarkCell key={d.key} cell={d} mats={mats} zones={zones} />
       ))}
+      <WaterReflection />
       <StreetProps world={world} />
+      <ParkedCars world={world} />
       <NearbySigns chunks={chunks} />
       <Landmarks world={world} />
       {/* A ground slab big enough for any drive (the map streams in on top of it). */}
@@ -212,7 +215,7 @@ const ChunkView = memo(function ChunkView({
         </RigidBody>
       )}
       <mesh geometry={areas.land} material={mats.area} renderOrder={ORDER.areas} receiveShadow />
-      <mesh geometry={areas.water} material={mats.water} renderOrder={ORDER.water} receiveShadow />
+      <mesh ref={trackWater} geometry={areas.water} material={mats.water} renderOrder={ORDER.water} receiveShadow />
       <mesh geometry={roads.under} material={mats.road} renderOrder={ORDER.under} receiveShadow />
       <mesh geometry={roads.over} material={mats.road} renderOrder={ORDER.over} receiveShadow />
       {cells.map((c) => (
@@ -375,12 +378,20 @@ const CellView = memo(function CellView({
 /** Detailed landmark buildings (real roof shapes, colours, materials) for one 500 m cell. */
 const LandmarkCell = memo(function LandmarkCell({ cell, mats, zones }: { cell: DetailCell; mats: CityMaterials; zones: HideZone[] }) {
   const mesh = useMemo(() => buildLandmarks(zones.length ? cell.buildings.filter((b) => !inZone(b.centre, zones)) : cell.buildings), [cell, zones]);
-  useEffect(() => () => mesh.geometry.dispose(), [mesh]);
+  useEffect(
+    () => () => {
+      mesh.geometry.dispose();
+      mesh.walls.dispose();
+    },
+    [mesh],
+  );
   // Check what's left after the hide zones: an empty trimesh panics Rapier ("expected instance of TA").
   if (mesh.colliderIndices.length === 0) return null;
   return (
     <>
       <mesh geometry={mesh.geometry} material={mats.landmark} castShadow receiveShadow />
+      {/* Walls with the city's facade shader: windows, doors, shops, rooms behind the glass. */}
+      <mesh geometry={mesh.walls} material={mats.building} castShadow receiveShadow />
       <RigidBody type="fixed" colliders={false} friction={0.4}>
         <TrimeshCollider args={[mesh.colliderVertices, mesh.colliderIndices]} />
       </RigidBody>

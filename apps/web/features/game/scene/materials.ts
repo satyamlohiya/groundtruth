@@ -66,6 +66,47 @@ float bBox(vec2 p, vec2 hs, vec2 aa) {
 // Anti-aliased thin line mask at distance 0 with half width w.
 float bLine(float d, float w, float aa) {
   return 1.0 - smoothstep(w - aa, w + aa, abs(d));
+}
+// View direction in the wall's frame (x along the wall, y up, z out of it), from screen derivatives.
+vec3 gWallView = vec3(0.0, 0.0, 1.0);
+/**
+ * Interior mapping: the room behind a window, ray-traced into a box (room-local p0 on the glass,
+ * size = width x height x depth), so the room shifts with the viewing angle like a real one.
+ * Returns the room's colour; id picks wall paint, floor and furniture.
+ */
+vec3 roomColor(vec2 p0, vec3 size, vec3 v, float id, out float lamp) {
+  vec3 d = -v;
+  d.z = min(d.z, -0.05);
+  vec3 o = vec3(p0, 0.0);
+  float tx = d.x > 0.0 ? (size.x - o.x) / d.x : -o.x / min(d.x, -1e-4);
+  float ty = d.y > 0.0 ? (size.y - o.y) / d.y : -o.y / min(d.y, -1e-4);
+  float tz = -size.z / d.z;
+  float t = min(min(tx, ty), tz);
+  vec3 h = o + d * t;
+  float r1 = bHash(vec2(id, 1.7));
+  float r2 = bHash(vec2(id, 3.1));
+  vec3 wall = r1 < 0.3 ? vec3(0.78, 0.74, 0.66) : r1 < 0.5 ? vec3(0.66, 0.72, 0.78) : r1 < 0.7 ? vec3(0.8, 0.78, 0.74) : r1 < 0.85 ? vec3(0.7, 0.76, 0.66) : vec3(0.82, 0.7, 0.62);
+  vec3 floorC = r2 < 0.5 ? vec3(0.45, 0.3, 0.18) : r2 < 0.8 ? vec3(0.62, 0.6, 0.56) : vec3(0.3, 0.32, 0.36);
+  vec3 c;
+  if (t == tz) {
+    c = wall * 0.85;
+    // Furniture against the back wall: a low dark block (sofa / bed / desk), sometimes a picture.
+    float fx = abs(h.x - size.x * (0.35 + 0.3 * r2));
+    if (h.y < 0.85 && fx < size.x * 0.28) c = mix(vec3(0.16, 0.13, 0.12), vec3(0.32, 0.2, 0.14), r1);
+    else if (h.y > 1.3 && h.y < 1.9 && fx < 0.35 && r2 > 0.4) c = vec3(0.25, 0.3, 0.38);
+  } else if (t == ty) {
+    c = d.y < 0.0 ? floorC : vec3(0.9, 0.9, 0.88);
+  } else {
+    c = wall * 0.72;
+    // A door or a tall cupboard on some side walls.
+    if (h.y < 2.1 && abs(h.z + size.z * 0.6) < 0.45 && r2 > 0.55) c = wall * 0.45;
+  }
+  // Deeper is darker (less daylight reaches the back of a room).
+  float depth = -h.z / size.z;
+  c *= 1.0 - 0.45 * depth;
+  // Ceiling lamp for lit rooms at night: bright near the ceiling middle.
+  lamp = 0.35 + 0.65 * smoothstep(size.y * 0.3, size.y, h.y) * (1.0 - 0.6 * depth);
+  return c;
 }`,
       )
       .replace(
@@ -83,6 +124,21 @@ float bLine(float d, float w, float aa) {
   vec3 base = diffuseColor.rgb;
   vec2 aa = max(vec2(fwidth(u), fwidth(y)), vec2(1e-4));
   float px = max(aa.x, aa.y);
+  {
+    vec3 vp = -vViewPosition;
+    vec3 dpx = dFdx(vp);
+    vec3 dpy = dFdy(vp);
+    float dux = dFdx(u), duy = dFdy(u), dyx = dFdx(y), dyy = dFdy(y);
+    float det = dux * dyy - dyx * duy;
+    if (abs(det) > 1e-10) {
+      vec3 T = normalize((dpx * dyy - dpy * dyx) / det);
+      vec3 B = normalize((dpy * dux - dpx * duy) / det);
+      vec3 N = normalize(cross(T, B));
+      vec3 V = normalize(-vp);
+      if (dot(N, V) < 0.0) N = -N;
+      gWallView = vec3(dot(V, T), dot(V, B), dot(V, N));
+    }
+  }
   // 1 = close enough for fine detail (bricks), fades out as features shrink below a few pixels.
   float fine = 1.0 - smoothstep(0.02, 0.06, px);
   float near = 1.0 - smoothstep(0.25, 0.7, px);
@@ -259,10 +315,16 @@ float bLine(float d, float w, float aa) {
       coverage = present * (ww * wh) / (sp * floorH);
       winId = cell * 7.0 + fl * 13.0;
       glassC = mix(vec3(0.04, 0.05, 0.065), vec3(0.13, 0.15, 0.18), bHash(vec2(cell, fl) + seed));
+      // The room behind it (interior mapping), seen through slightly tinted glass.
+      float lampK;
+      vec3 room = roomColor(vec2(cx + sp * 0.5, fy), vec3(sp, floorH, 4.2), gWallView, cell * 31.0 + fl * 7.0 + seed * 101.0, lampK);
+      glassC = mix(glassC, room * 0.42, 0.85 * near);
+      gWinTex = room * (0.6 + 1.1 * lampK) * 1.6;
       // Curtains / blinds in some windows.
       float blind = step(0.72, bHash(vec2(cell * 1.3, fl) + seed * 5.0));
       float blindY = step(p.y, hs.y) * step(hs.y - wh * (0.3 + 0.5 * bHash(vec2(cell, fl * 2.0))), p.y);
       glassC = mix(glassC, vec3(0.72, 0.66, 0.55), blind * blindY * 0.85);
+      gWinTex = mix(gWinTex, vec3(1.0, 0.85, 0.65), blind * blindY);
       gGlassRough = 0.12;
       gRefl = 0.45;
     } else if (style > 1.5 && style < 2.5 && y > gf + 0.05) {
@@ -273,6 +335,13 @@ float bLine(float d, float w, float aa) {
       float tint = fract(seed * 11.7);
       glassC = tint < 0.3 ? vec3(0.07, 0.14, 0.22) : tint < 0.55 ? vec3(0.06, 0.15, 0.16) : tint < 0.8 ? vec3(0.14, 0.12, 0.1) : vec3(0.06, 0.07, 0.09);
       glassC *= 0.85 + 0.3 * bHash(vec2(floor(u / sp), fl) + seed);
+      {
+        float lampK;
+        float rw = sp * 4.0;
+        vec3 office = roomColor(vec2(mod(u, rw), fy), vec3(rw, floorH, 7.0), gWallView, floor(u / rw) * 13.0 + fl * 5.0 + seed * 77.0, lampK);
+        glassC = mix(glassC, office * 0.3 + glassC * 0.5, 0.6 * near);
+        gWinTex = office * (0.5 + lampK) * 1.5;
+      }
       glass = (1.0 - mull) * (1.0 - spandrel) * step(y, H - 0.4);
       frame = max(mull, spandrel) * step(y, H - 0.4);
       frameC = vec3(0.25, 0.27, 0.3);
@@ -289,6 +358,13 @@ float bLine(float d, float w, float aa) {
       frame = band * mull;
       frameC = vec3(0.22, 0.23, 0.25);
       glassC = mix(vec3(0.05, 0.08, 0.11), vec3(0.09, 0.13, 0.18), fract(seed * 9.1));
+      {
+        float lampK;
+        float rw = 4.8;
+        vec3 room = roomColor(vec2(mod(u, rw), fy), vec3(rw, floorH, 5.0), gWallView, floor(u / rw) * 17.0 + fl * 3.0 + seed * 59.0, lampK);
+        glassC = mix(glassC, room * 0.38, 0.75 * near);
+        gWinTex = room * (0.6 + lampK) * 1.5;
+      }
       coverage = 0.5;
       winId = floor(u / sp) * 5.0 + fl * 11.0;
       gGlassRough = 0.08;
@@ -409,7 +485,7 @@ float bLine(float d, float w, float aa) {
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'building-tex-v12';
+  m.customProgramCacheKey = () => 'building-tex-v13';
   return m;
 }
 
@@ -482,10 +558,11 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
       vec3 yellow = vec3(0.95, 0.75, 0.2);
       float dash = step(0.5, fract(along / 6.0));
       float m = 0.0;
-      vec3 mc = white;
+      // Yellow centre line kept apart: lane dividers and edge lines stay white.
+      float my = 0.0;
       if (oneway < 0.5 && lanes >= 2.0) {
         // Centre line: solid double yellow on wide roads, dashed white otherwise.
-        if (lanes >= 4.0) { m = max(lineMask(across, 0.18, 0.07, aa), lineMask(across, -0.18, 0.07, aa)); mc = yellow; }
+        if (lanes >= 4.0) my = max(lineMask(across, 0.18, 0.07, aa), lineMask(across, -0.18, 0.07, aa));
         else { m = lineMask(across, 0.0, 0.08, aa) * dash; }
         float perSide = floor(lanes / 2.0);
         for (float i = 1.0; i < 4.0; i++) {
@@ -502,9 +579,12 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
       }
       if (hw > 2.6) m = max(m, lineMask(abs(across), hw - 0.35, 0.07, aa));
       // No lane/edge lines inside junctions (they'd be drawn across the crossing road).
-      m *= smoothstep(5.0, 8.0, vClear);
-      gMark = m;
-      c = mix(c, mc, m * 0.9);
+      float clear = smoothstep(5.0, 8.0, vClear);
+      m *= clear;
+      my *= clear;
+      gMark = max(m, my);
+      c = mix(c, white, m * 0.9);
+      c = mix(c, yellow, my * 0.9);
     }
   } else if (surface < 1.5) {
     // Sidewalk: paving with joints, kerb at the outer edge of the carriageway.
@@ -557,7 +637,7 @@ float noise2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.25) * gMark * uNight;',
       );
   };
-  m.customProgramCacheKey = () => 'road-tex-v4';
+  m.customProgramCacheKey = () => 'road-tex-v4-y2';
   return m;
 }
 

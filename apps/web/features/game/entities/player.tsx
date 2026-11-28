@@ -28,6 +28,7 @@ import { BIKE_RANGE, MODEL_YAW } from './motorbike';
 import { parked, takeParked } from '../scene/props/knock';
 import type { Placement } from '../scene/props/layout';
 import type { BikeModel } from '../store';
+import { bikeVariant, propModelsLoaded } from '../scene/prop-models';
 
 /** Nearest rideable bike: one already in play, or a parked motorbike / scooter on the sidewalk. */
 export function nearestBike(
@@ -75,8 +76,13 @@ export function bodyHeading(r: { x: number; y: number; z: number; w: number }): 
 /** Nearest parked/player car or NPC car within range of a point. */
 export function nearestCar(
   p: Vector3,
-): { kind: 'vehicle' | 'npc'; id: number; dist: number } | undefined {
-  let best: { kind: 'vehicle' | 'npc'; id: number; dist: number } | undefined;
+): { kind: 'vehicle' | 'npc' | 'parked'; id: number; dist: number } | undefined {
+  let best: { kind: 'vehicle' | 'npc' | 'parked'; id: number; dist: number } | undefined;
+  // Parked cars along the kerb (id = index into runtime.parked).
+  runtime.parked.forEach((c, i) => {
+    const d = Math.hypot(c.p[0] - p.x, c.p[1] - p.z);
+    if (d < ENTER_RANGE && (!best || d < best.dist)) best = { kind: 'parked', id: i, dist: d };
+  });
   for (const [id, v] of runtime.vehicles) {
     const t = v.body.translation();
     const d = Math.hypot(t.x - p.x, t.z - p.z);
@@ -130,6 +136,27 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       kcc.current = null;
     };
   }, [world]);
+
+  /**
+   * Switch the on-foot body on / off (getting into / out of a vehicle). A disabled kinematic body
+   * still blocked the car / bike you got into from the front (you had to reverse out of your own
+   * invisible capsule), so it's also parked high above the map while you drive. Getting out puts it
+   * back where it was; the exit code then moves it next to the vehicle.
+   */
+  const parkedAt = useRef<{ x: number; y: number; z: number } | null>(null);
+  function setOnFoot(b: RapierRigidBody, on: boolean) {
+    if (!on) {
+      const t = b.translation();
+      parkedAt.current = { x: t.x, y: t.y, z: t.z };
+      b.setTranslation({ x: t.x, y: t.y + 2000, z: t.z }, false);
+    } else if (parkedAt.current) {
+      b.setTranslation(parkedAt.current, false);
+      b.setNextKinematicTranslation(parkedAt.current);
+      parkedAt.current = null;
+    }
+    b.setEnabled(on);
+    collider.current?.setEnabled(on);
+  }
 
   // Punch (left click / Z) and kick (right click / X), turning to face someone close in front.
   useEffect(
@@ -189,7 +216,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
         if (heli) {
           const t = heli.body.translation();
           if (Math.hypot(t.x - bp.x, t.z - bp.z) < HELI_RANGE && Math.abs(t.y - bp.y) < 4) {
-            b.setEnabled(false);
+            setOnFoot(b, false);
             s.set({ mode: 'heli', vehicleId: null });
             return;
           }
@@ -201,19 +228,25 @@ export function Player({ spawn }: { spawn: Vec2 }) {
           let id: number;
           if (bike.kind === 'parked') {
             takeParked(bike.pl);
-            id = s.addBike({ p: bike.pl.p, heading: bike.pl.yaw + MODEL_YAW, model: bike.model });
+            id = s.addBike({ p: bike.pl.p, heading: bike.pl.yaw + MODEL_YAW, model: bike.model, variant: bikeVariant(bike.model, bike.pl.p, propModelsLoaded()) });
           } else {
             id = bike.id;
             runtime.bikes.get(id)?.pickUp();
           }
-          b.setEnabled(false);
+          setOnFoot(b, false);
           s.set({ mode: 'bike', bikeId: id });
           return;
         }
         const near = carNear;
         if (!near) return;
         let id = near.id;
-        if (near.kind === 'npc') {
+        if (near.kind === 'parked') {
+          // A parked car becomes a real one (same model and paint) and you get in. Not a crime here.
+          const c = runtime.parked[near.id];
+          if (!c) return;
+          s.set({ parkedTaken: [...s.parkedTaken, c.key] });
+          id = s.addVehicle({ p: c.p, heading: c.yaw, color: c.color, model: c.model, file: c.file });
+        } else if (near.kind === 'npc') {
           const n = runtime.npcs.get(near.id);
           if (!n) return;
           n.hijack = true;
@@ -226,7 +259,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
           addWanted(1, 0);
         }
         if (useStatus.getState().wrecked[id]) return;
-        b.setEnabled(false);
+        setOnFoot(b, false);
         s.set({ mode: 'car', vehicleId: id });
       }),
     [],
@@ -269,7 +302,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     const x = t.x - Math.sin(h.yaw) * 3;
     const z = t.z - Math.cos(h.yaw) * 3;
     const y = force ? groundY(x, z) + 1 : t.y - 0.3;
-    b.setEnabled(true);
+    setOnFoot(b, true);
     b.setTranslation({ x, y, z }, true);
     b.setNextKinematicTranslation({ x, y, z });
     facing.current = h.yaw;
@@ -290,11 +323,11 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       const x = t.x - Math.sin(h) * 1.1;
       const z = t.z - Math.cos(h) * 1.1;
       const y = Math.max(t.y + 0.4, groundY(x, z) + 1);
-      b.setEnabled(true);
+      setOnFoot(b, true);
       b.setTranslation({ x, y, z }, true);
       b.setNextKinematicTranslation({ x, y, z });
       facing.current = h;
-    } else b.setEnabled(true);
+    } else setOnFoot(b, true);
     vy.current = 0;
     s.set({ mode: 'foot', bikeId: null });
   }
@@ -318,7 +351,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     const h = bodyHeading(v.body.rotation());
     const lx = -Math.sin(h);
     const lz = -Math.cos(h);
-    b.setEnabled(true);
+    setOnFoot(b, true);
     b.setTranslation({ x: t.x + lx * 2.2, y: t.y + 0.2, z: t.z + lz * 2.2 }, true);
     b.setNextKinematicTranslation({ x: t.x + lx * 2.2, y: t.y + 0.2, z: t.z + lz * 2.2 });
     facing.current = h;

@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial, Vector3 } from 'three';
-import type { DetailedBuilding, Vec2 } from '@groundtruth/osm';
+import { hash01, type DetailedBuilding, type Vec2 } from '@groundtruth/osm';
 import { orientedRect } from './geometry';
 import { attachTextures, TEX, TEX_BUMP_GLSL, TEX_GLSL } from './textures';
 import { groundY } from '../terrain';
@@ -86,6 +86,69 @@ class Builder {
 }
 
 const v3 = (p: Vec2, y: number) => new Vector3(p[0], y, p[1]);
+
+/**
+ * Walls of detailed buildings, in the format of the normal city buildings (see buildBuildings), so
+ * they're drawn with the same facade shader: windows, doors, shopfronts, photo facade kits, rooms
+ * behind the glass, lit windows at night. Without it a glass tower is a featureless mirror.
+ *   facade  = (u along the wall m, height m, window density, seed)
+ *   facade2 = (style, wall top m, wall material, shopfront flag)
+ */
+class WallBuilder {
+  pos: number[] = [];
+  col: number[] = [];
+  fac: number[] = [];
+  fac2: number[] = [];
+  base = 0;
+  private c = new Color();
+
+  quad(a: Vec2, b: Vec2, y0: number, y1: number, u0: number, colour: string, f: [number, number], f2: [number, number, number, number]) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    this.c.set(colour);
+    const v = (p: Vec2, y: number, u: number) => {
+      this.pos.push(p[0], y + this.base, p[1]);
+      this.col.push(this.c.r, this.c.g, this.c.b);
+      this.fac.push(u, y, f[0], f[1]);
+      this.fac2.push(...f2);
+    };
+    v(a, y0, u0);
+    v(b, y0, u0 + len);
+    v(b, y1, u0 + len);
+    v(a, y0, u0);
+    v(b, y1, u0 + len);
+    v(a, y1, u0);
+    return len;
+  }
+
+  geometry(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    g.setAttribute('facade', new BufferAttribute(new Float32Array(this.fac), 4));
+    g.setAttribute('facade2', new BufferAttribute(new Float32Array(this.fac2), 4));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** Facade style / wall material (building shader ids) for an OSM wall material. */
+function facadeStyle(b: DetailedBuilding): { style: number; mat: number; density: number; shop: number } {
+  const m = b.wallMaterial.toLowerCase();
+  const h = b.height - b.minHeight;
+  const tall = b.height > 25;
+  const pick = hash01(b.id, 21);
+  if (h < 3) return { style: 0, mat: 0, density: -1, shop: 0 };
+  // Parts high up (drums, spires, setbacks) and monuments in marble/gold: no shopfronts.
+  const ground = b.minHeight < 0.5 && b.height > 7;
+  if (m === 'glass') return { style: 2, mat: 4, density: 1, shop: ground && pick < 0.6 ? 1 : 0 };
+  if (m === 'metal' || m === 'steel' || m === 'aluminium') return { style: 3, mat: 4, density: 1, shop: ground && pick < 0.5 ? 1 : 0 };
+  if (m === 'marble' || m === 'gold') return { style: 1, mat: 3, density: 0.35, shop: 0 };
+  const mat = m === 'brick' ? 1 : m === 'concrete' ? 2 : ['stone', 'sandstone', 'limestone', 'granite'].includes(m) ? 3 : tall && pick < 0.5 ? 2 : 0;
+  // Tall towers with unknown material read as glass/office more often than not.
+  if (!m && b.height > 60) return { style: pick < 0.6 ? 2 : 3, mat: 4, density: 1, shop: ground && pick < 0.6 ? 1 : 0 };
+  return { style: 1, mat, density: 0.8 + 0.2 * hash01(b.id, 22), shop: ground && tall && pick < 0.55 ? 1 : 0 };
+}
 
 function centroid(ring: Vec2[]): Vec2 {
   let x = 0;
@@ -205,7 +268,10 @@ const DOME = (t: number) => Math.cos(t * (Math.PI / 2));
 const LINEAR = (t: number) => 1 - t;
 
 export interface LandmarkMesh {
+  /** Roofs, domes, spires (detailed material). */
   geometry: BufferGeometry;
+  /** Walls, for the city's facade shader (empty if none). */
+  walls: BufferGeometry;
   colliderVertices: Float32Array;
   colliderIndices: Uint32Array;
 }
@@ -213,26 +279,34 @@ export interface LandmarkMesh {
 /** One merged mesh for a set of detailed buildings (walls + shaped roofs), with a collider. */
 export function buildLandmarks(list: DetailedBuilding[]): LandmarkMesh {
   const B = new Builder();
+  const Wl = new WallBuilder();
   for (const b of list) {
     const ws = surfaceOf(b.wallMaterial);
     let lo = Infinity;
     for (const p of b.outer) lo = Math.min(lo, groundY(p[0], p[1]));
     B.base = Number.isFinite(lo) ? lo : 0;
+    Wl.base = B.base;
     const wallLayer = layerFor(b.wallMaterial, b.wallColour, false);
     const roofLayer = layerFor(b.roofMaterial || (b.roof === 'dome' || b.roof === 'onion' ? b.wallMaterial : ''), b.roofColour, true);
     B.layer = wallLayer;
-    // Walls
+    // Walls (facade shader), facing out of the building: outer ring and courtyards alike.
     if (b.height > b.minHeight + 0.05) {
-      for (const ring of [b.outer, ...b.holes]) {
+      const fs = facadeStyle(b);
+      const seed = hash01(b.id, 13);
+      for (const [ri, ring] of [b.outer, ...b.holes].entries()) {
+        let area2 = 0;
         for (let i = 0; i < ring.length; i++) {
           const a = ring[i]!;
           const d = ring[(i + 1) % ring.length]!;
-          const p0 = v3(a, b.minHeight);
-          const p1 = v3(d, b.minHeight);
-          const p2 = v3(d, b.height);
-          const p3 = v3(a, b.height);
-          B.tri(p0, p1, p2, b.wallColour, ws);
-          B.tri(p0, p2, p3, b.wallColour, ws);
+          area2 += a[0] * d[1] - d[0] * a[1];
+        }
+        // Wall quad a->b faces right of travel in (x, z). Outer rings must turn so that's outward,
+        // holes the other way (their outside is the courtyard).
+        const flip = ri === 0 ? area2 > 0 : area2 < 0;
+        const pts = flip ? [...ring].reverse() : ring;
+        let u = 0;
+        for (let i = 0; i < pts.length; i++) {
+          u += Wl.quad(pts[i]!, pts[(i + 1) % pts.length]!, b.minHeight, b.height, u, b.wallColour, [fs.density, seed], [fs.style, b.height, fs.mat, fs.shop]);
         }
       }
     }
@@ -278,10 +352,15 @@ export function buildLandmarks(list: DetailedBuilding[]): LandmarkMesh {
     if (b.minHeight > 0.5) flatCap(b.minHeight, b.wallColour, ws, false);
   }
   const geometry = B.geometry();
-  const n = B.pos.length / 3;
+  const walls = Wl.geometry();
+  // Collider: roofs and walls together.
+  const all = new Float32Array(B.pos.length + Wl.pos.length);
+  all.set(B.pos, 0);
+  all.set(Wl.pos, B.pos.length);
+  const n = all.length / 3;
   const idx = new Uint32Array(n);
   for (let i = 0; i < n; i++) idx[i] = i;
-  return { geometry, colliderVertices: new Float32Array(B.pos), colliderIndices: idx };
+  return { geometry, walls, colliderVertices: all, colliderIndices: idx };
 }
 
 /** Vertex colours + per-vertex roughness/metalness, with a little stone grain. */

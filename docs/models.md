@@ -78,7 +78,7 @@ version (boxes and cylinders for props, leaf cards for trees, a simple body for 
 
 | Mode | Input | Result |
 |---|---|---|
-| cars | `assets/incoming/cars/*` | Scaled to 4.4 m, front along +x, interior faces stripped, look-alike materials merged, ~25k triangles, 1024 px JPEG textures. Per-car extra turn in `car_yaw.txt`. |
+| cars | `assets/incoming/cars/*` | Scaled to 4.4 m, front along +x, interior faces stripped, look-alike materials merged, up to 60k triangles, 2048 px JPEG textures. Per-car extra turn in `car_yaw.txt`. |
 | props | `assets/incoming/props/<kind>.*` | Real height from the `PROPS` table, base at y = 0, turned to match the procedural props (lamp arm +x, bench/shelter backs on -x, long side along z), decimated, 512 px textures. |
 | trees | `assets/incoming/trees/*` | Unit height, origin at the foot of the trunk, **not decimated** (that tears leaf cards), only colour+alpha textures kept, saved as PNG so leaf cut-outs survive. |
 | landmarks | `assets/incoming/landmarks/*` | See [landmarks.md](landmarks.md). |
@@ -103,9 +103,10 @@ All from Sketchfab under CC BY 4.0 unless noted (full list with links in `CREDIT
 
 - **Cars**: Toyota Camry ×2, Ferrari F355, BMW M6 / Ferrari F40 patrol (CC BY-NC-SA), Toyota HiAce
   ambulance (source unknown, see CREDITS.md), plus Milano '95, Lasley '67, Fiat Punto GT, Kiri '86,
-  BMW E30, Canyon '75 taxi, Libeccio '91, Chevrolet C10 pickup.
+  BMW E30, Canyon '75 taxi, Libeccio '91, Chevrolet C10 pickup, Lightbody Lifted '85, Doutrive '78.
 - **Street furniture**: street light pole, classic park bench, blue city trash can, fire hydrant,
-  standard bus stop, classic bicycle, Vespa PX125, BMW vintage motorbike, garden urn.
+  standard bus stop, classic bicycle, garden urn.
+- **Rideable bikes** (~30–40k triangles, 1024 px): Honda CB 750 F (motorbike), Yamaha Vino (scooter).
 - **Squares and parks**: T. G. Masaryk memorial bust (Brno scan), old stone fountain.
 - **Trees**: broadleaf, oak, game-ready pine, realistic palm.
 - **People**: Adobe Mixamo characters.

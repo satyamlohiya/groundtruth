@@ -1,4 +1,4 @@
-import { closestOnSegment, pointInRing, sidewalkWidth, type Road, type Vec2, type World } from '@groundtruth/osm';
+import { closestOnSegment, pointInRing, roadSidewalk, type Road, type Vec2, type World } from '@groundtruth/osm';
 
 /** Water areas with bounding boxes, for fast "is this point in water?" checks. */
 let cache: { world: World | null; rings: { minX: number; maxX: number; minZ: number; maxZ: number; outer: [number, number][]; holes: [number, number][][] }[] } = {
@@ -38,7 +38,7 @@ export class RoadMask {
   constructor(roads: Road[], margin = 0) {
     for (const road of roads) {
       if (road.kind === 'rail') continue;
-      const r = road.width / 2 + (road.sidewalk ? sidewalkWidth(road.width) : 0) + margin;
+      const r = road.width / 2 + (road.sidewalk ? roadSidewalk(road) : 0) + margin;
       for (let i = 1; i < road.points.length; i++) {
         const a = road.points[i - 1]!;
         const b = road.points[i]!;
