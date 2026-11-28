@@ -38,7 +38,20 @@ const knocks = new Map<string, Knock>();
 export const knockState = { version: 0, last: -Infinity };
 
 export const placeKey = (p: Placement) => `${p.p[0].toFixed(1)},${p.p[1].toFixed(1)}`;
-export const isKnocked = (p: Placement) => knocks.has(placeKey(p));
+/** Parked two-wheelers the player rode away on: no longer drawn or solid. */
+const taken = new Set<string>();
+export const isTaken = (p: Placement) => taken.has(placeKey(p));
+/** Knocked over or ridden away (either way it no longer stands there). */
+export const isKnocked = (p: Placement) => knocks.has(placeKey(p)) || taken.has(placeKey(p));
+
+/** Parked motorbikes / scooters in the current layout, for "press F to ride". */
+export const parked = { motorbikes: [] as Placement[], scooters: [] as Placement[] };
+
+/** The player took this parked bike: hide it (it becomes a rideable bike entity). */
+export function takeParked(pl: Placement) {
+  taken.add(placeKey(pl));
+  knockState.version++;
+}
 
 /** Knock `pl` over, hit with velocity (vx, vz) m/s. */
 export function knock(pl: Placement, tall: boolean, vx: number, vz: number) {

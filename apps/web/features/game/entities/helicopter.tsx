@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody, useBeforePhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import type { KinematicCharacterController } from '@dimforge/rapier3d-compat';
@@ -18,7 +18,12 @@ import {
   SphereGeometry,
   Vector3,
   type Group,
+  type Mesh,
+  type Object3D,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { BASE } from '@/lib/site';
+import { trackedGltf } from '../load-progress';
 import type { Vec2 } from '@groundtruth/osm';
 import { axis } from '../input';
 import { runtime, type HeliHandle } from '../runtime';
@@ -152,7 +157,7 @@ export function Helicopter({ pad }: { pad: Vec2 }) {
         <CuboidCollider ref={collider} args={[2.6, 1.25, 1.05]} position={[0, -0.05, 0]} />
         <group ref={visual}>
           <group ref={tilt}>
-            <HeliModel mainRotor={mainRotor} tailRotor={tailRotor} disc={disc} />
+            <HeliBody mainRotor={mainRotor} tailRotor={tailRotor} disc={disc} />
           </group>
         </group>
       </RigidBody>
@@ -161,7 +166,81 @@ export function Helicopter({ pad }: { pad: Vec2 }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Model (procedural, metres, nose along +x, origin = fuselage centre)  */
+/* Model: the Sketchfab EC135 (public/models/vehicles/helicopter.glb,   */
+/* see tools/models/convert.py) with the procedural one as fallback.    */
+/* ------------------------------------------------------------------ */
+
+/** The GLB's main rotor hub sits this far forward of its centre; shift so it's over our origin (x = -0.1). */
+const GLB_SHIFT_X = -2.42;
+
+let heliGltf: Promise<Object3D | null> | null = null;
+function loadHeli() {
+  heliGltf ??= trackedGltf(new GLTFLoader(), `${BASE}/models/vehicles/helicopter.glb`)
+    .then((g) => {
+      g.scene.traverse((o) => {
+        if ((o as Mesh).isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      return g.scene;
+    })
+    .catch(() => null);
+  return heliGltf;
+}
+
+function HeliBody(props: { mainRotor: RefObject<Group | null>; tailRotor: RefObject<Group | null>; disc: RefObject<MeshBasicMaterial | null> }) {
+  const [scene, setScene] = useState<Object3D | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    loadHeli().then((s) => alive && setScene(s));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // The rotor nodes become the spinning groups: wrap each in a group at its hub so rotating the
+  // ref'd group spins it about the hub (main about y, tail about z, like the procedural model).
+  const parts = useMemo(() => {
+    if (!scene) return null;
+    const root = scene.clone(true);
+    const main = root.getObjectByName('rotor_main');
+    const tail = root.getObjectByName('rotor_tail');
+    if (!main || !tail) return null;
+    return { root, main, tail };
+  }, [scene]);
+  if (scene === undefined) return null;
+  if (!parts) return <HeliModel {...props} />;
+  return <GlbHeli parts={parts} {...props} />;
+}
+
+function GlbHeli({
+  parts,
+  mainRotor,
+  tailRotor,
+  disc,
+}: {
+  parts: { root: Object3D; main: Object3D; tail: Object3D };
+  mainRotor: RefObject<Group | null>;
+  tailRotor: RefObject<Group | null>;
+  disc: RefObject<MeshBasicMaterial | null>;
+}) {
+  // Hand the rotor objects to the shared spin code (it only touches rotation.y / rotation.z).
+  useEffect(() => {
+    (mainRotor as { current: Object3D | null }).current = parts.main;
+    (tailRotor as { current: Object3D | null }).current = parts.tail;
+  }, [parts, mainRotor, tailRotor]);
+  return (
+    <group position={[GLB_SHIFT_X, -HELI_SKID, 0]}>
+      <primitive object={parts.root} />
+      <mesh geometry={G.disc} position={[parts.main.position.x, parts.main.position.y + 0.15, parts.main.position.z]} renderOrder={2}>
+        <meshBasicMaterial ref={disc} color="#1a1c1f" transparent opacity={0} depthWrite={false} side={DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Procedural fallback (metres, nose along +x, origin = fuselage centre)  */
 /* ------------------------------------------------------------------ */
 
 const paint = new MeshStandardMaterial({ color: '#f1f0ea', roughness: 0.35, metalness: 0.25 });

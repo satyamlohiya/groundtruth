@@ -114,8 +114,14 @@ export function FollowCamera() {
     let heading = yaw.current;
     let speed = 0;
     const heli = s.mode === 'heli' ? runtime.heli : null;
-    const inCar = (s.mode === 'car' && s.vehicleId !== null) || !!heli;
-    if (heli) {
+    const bike = s.mode === 'bike' && s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    const inCar = (s.mode === 'car' && s.vehicleId !== null) || !!heli || !!bike;
+    if (bike) {
+      bike.object.getWorldPosition(target);
+      target.y += 1.5;
+      heading = bike.yaw;
+      speed = Math.abs(bike.speed);
+    } else if (heli) {
       heli.object.getWorldPosition(target);
       target.y += 1.2;
       heading = heli.yaw;
@@ -194,7 +200,7 @@ export function FollowCamera() {
     runtime.cameraYaw = yaw.current;
 
     const wantDist =
-      (heli ? 15 + speed * 0.1 : inCar ? 8.5 + speed * 0.06 : 5.5) * VIEW_DIST[view] * zoom.current;
+      (heli ? 15 + speed * 0.1 : bike ? 5.5 + speed * 0.06 : inCar ? 8.5 + speed * 0.06 : 5.5) * VIEW_DIST[view] * zoom.current;
     dist.current += (wantDist - dist.current) * Math.min(1, dt * 3);
 
     // Direction from target back to the camera.

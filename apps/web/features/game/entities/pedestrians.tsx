@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Quaternion, Vector3 } from 'three';
 import { polylineLength, sampleAt, sidewalkWidth, type Road, type World } from '@groundtruth/osm';
@@ -8,7 +8,7 @@ import { runtime } from '../runtime';
 import { groundY } from '../terrain';
 import { useGame } from '../store';
 import { addWanted } from '../wanted';
-import { animateWalk, Person, type PersonParts } from './models';
+import { animatePerson, Person, type PersonParts } from './models';
 
 interface Walkway {
   road: Road;
@@ -17,17 +17,40 @@ interface Walkway {
   lanes: number[];
 }
 
+interface Knocked {
+  vel: Vector3;
+  spin: number;
+  t: number;
+  /** Knocked down in a fight (gets back up and runs off) rather than run over (stays down). */
+  getsUp: boolean;
+  /** Lying on the ground since. */
+  downAt: number;
+  rising: boolean;
+}
+
 interface Ped {
   parts: PersonParts;
   way: Walkway | null;
   along: number;
   dir: 1 | -1;
   lane: number;
+  /** Walking pace (m/s). */
+  pace: number;
+  /** Current speed (m/s), eased. */
   speed: number;
   phase: number;
   pos: Vector3;
   heading: number;
-  knocked: { vel: Vector3; spin: number; t: number } | null;
+  knocked: Knocked | null;
+  /** Standing still for this many more seconds (stopped to look around / wait). */
+  pause: number;
+  /** Running away for this many more seconds. */
+  flee: number;
+  /** Hits left before going down. */
+  hp: number;
+  /** Shoved by a blow: remaining push (m/s along x/z), decays quickly. */
+  push: Vector3;
+  animAcc: number;
   look: { shirt: string; pants: string; skin: string };
 }
 
@@ -38,6 +61,8 @@ const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
 
 // Realistic rigged people are expensive (skinning + ~70 bones each): keep the crowd modest.
 const MAX = 26;
+const FLEE_SPEED = 4.4;
+const HP = 3;
 const q = new Quaternion();
 const local = new Vector3();
 
@@ -64,11 +89,17 @@ export function Pedestrians({ world }: { world: World }) {
         along: 0,
         dir: 1,
         lane: 0,
+        pace: 1.3,
         speed: 1.3,
         phase: Math.random() * 6,
         pos: new Vector3(0, -50, 0),
         heading: 0,
         knocked: null,
+        pause: 0,
+        flee: 0,
+        hp: HP,
+        push: new Vector3(),
+        animAcc: 0,
         look: { shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKIN) },
       })),
     [hasWalkways],
@@ -85,13 +116,102 @@ export function Pedestrians({ world }: { world: World }) {
       p.along = along;
       p.dir = Math.random() < 0.5 ? 1 : -1;
       p.lane = pick(w.lanes) + (Math.random() - 0.5) * 0.6;
-      p.speed = 1.1 + Math.random() * 0.6;
+      // Everyone walks at their own pace (the animation is matched to it).
+      p.pace = 1.05 + Math.random() * 0.65;
+      p.speed = p.pace;
       p.knocked = null;
+      p.pause = 0;
+      p.flee = 0;
+      p.hp = HP;
+      p.push.set(0, 0, 0);
+      p.parts.anim?.reset();
       if (p.parts.root) p.parts.root.rotation.set(0, 0, 0);
       return;
     }
     p.way = null;
   };
+
+  /** Turn to run away from (x, z) along the walkway. */
+  const startFleeing = (p: Ped, x: number, z: number, seconds: number) => {
+    if (!p.way) return;
+    const s = sampleAt(p.way.road.points, p.along);
+    const away = (p.pos.x - x) * s.dir[0] + (p.pos.z - z) * s.dir[1];
+    p.dir = away >= 0 ? 1 : -1;
+    p.flee = Math.max(p.flee, seconds);
+    p.pause = 0;
+  };
+
+  // Punches and kicks from the player.
+  useEffect(() => {
+    runtime.melee = {
+      target(x, z, fx, fz, range) {
+        let best: Ped | null = null;
+        let bestD = range;
+        for (const p of peds) {
+          if (!p.way || p.knocked) continue;
+          const dx = p.pos.x - x;
+          const dz = p.pos.z - z;
+          const d = Math.hypot(dx, dz);
+          // Within ~60° of where you're aiming.
+          if (d < bestD && dx * fx + dz * fz > d * 0.5) {
+            best = p;
+            bestD = d;
+          }
+        }
+        return best ? { x: best.pos.x, z: best.pos.z } : null;
+      },
+      hit(x, z, fx, fz, reach, kind, clip) {
+        let n = 0;
+        for (const p of peds) {
+          if (!p.way || p.knocked) continue;
+          const dx = p.pos.x - x;
+          const dz = p.pos.z - z;
+          const ahead = dx * fx + dz * fz;
+          const side = Math.abs(-dx * fz + dz * fx);
+          // A body is ~0.5 m across: the fist / foot only has to reach its near side.
+          if (ahead < -0.1 || ahead > reach + 0.45 || side > 0.75) continue;
+          n++;
+          p.hp -= kind === 'kick' ? 2 : clip === 'punch-jab' ? 1 : 1.5;
+          // Face the attacker, so a knock-down falls backwards away from them.
+          p.heading = Math.atan2(dz, -dx);
+          if (p.hp <= 0) {
+            const power = kind === 'kick' ? 3.6 : 2.6;
+            p.knocked = {
+              vel: new Vector3(fx * power, 2.2, fz * power),
+              spin: 5,
+              t: 0,
+              getsUp: true,
+              downAt: -1,
+              rising: false,
+            };
+            p.pos.y += 0.01;
+            p.parts.anim?.knockDown();
+            addWanted(1, 4000);
+          } else {
+            // Rock back from the blow, get shoved a little, then run off.
+            const h = p.heading;
+            // Blow direction in the body's frame (body faces +z, +x = its left).
+            const bz = fx * Math.cos(h) - fz * Math.sin(h);
+            const bx = -fx * Math.sin(h) - fz * Math.cos(h);
+            p.parts.anim?.recoil(bx, bz);
+            p.push.set(fx, 0, fz).multiplyScalar(kind === 'kick' ? 2.4 : 1.6);
+            startFleeing(p, x, z, 10);
+          }
+        }
+        // Everyone who saw it gets out of there.
+        if (n) {
+          for (const p of peds) {
+            if (!p.way || p.knocked) continue;
+            if (Math.hypot(p.pos.x - x, p.pos.z - z) < 20) startFleeing(p, x, z, 6 + Math.random() * 5);
+          }
+        }
+        return n;
+      },
+    };
+    return () => {
+      runtime.melee = null;
+    };
+  }, [peds]);
 
   useFrame((_, rawDt) => {
     const s = useGame.getState();
@@ -103,8 +223,16 @@ export function Pedestrians({ world }: { world: World }) {
     for (const p of peds) {
       if (!p.way || (!p.knocked && p.pos.distanceTo(focus) > 190)) respawn(p, focus);
       const root = p.parts.root;
+      // Nobody spawned yet (no walkway in range): keep them out of sight.
+      if (root) root.visible = !!p.way;
       if (!p.way || !root) continue;
       if (s.paused) continue;
+      const dist = p.pos.distanceTo(focus);
+      // Animation detail by distance: every frame up close, every 3rd far away.
+      p.animAcc += dt;
+      const animate = dist < 45 || p.animAcc > 0.1;
+      const animDt = p.animAcc;
+      if (animate) p.animAcc = 0;
 
       if (p.knocked) {
         const k = p.knocked;
@@ -113,17 +241,45 @@ export function Pedestrians({ world }: { world: World }) {
         if (p.pos.y > floor || k.vel.y > 0) {
           k.vel.y -= 20 * dt;
           p.pos.addScaledVector(k.vel, dt);
-          root.rotation.z += k.spin * dt;
+          root.rotation.z = Math.min(Math.PI / 2, root.rotation.z + k.spin * dt);
           if (p.pos.y <= floor) {
             p.pos.y = floor;
             k.vel.set(0, 0, 0);
+            k.downAt = k.t;
             root.rotation.set(0, root.rotation.y, Math.PI / 2);
+            p.parts.anim?.settle();
+          }
+        } else if (k.getsUp && k.downAt >= 0 && k.t - k.downAt > 3.5) {
+          // Back on their feet (over ~0.7 s), then off they run.
+          if (!k.rising) {
+            k.rising = true;
+            p.parts.anim?.getUp();
+          }
+          root.rotation.z = Math.max(0, root.rotation.z - dt * 2.4);
+          if (root.rotation.z <= 0) {
+            p.knocked = null;
+            p.hp = HP;
+            // Carry on from where they landed: re-anchor along / across the walkway.
+            const smp = sampleAt(p.way.road.points, p.along);
+            const ox = p.pos.x - (smp.p[0] - smp.dir[1] * p.lane);
+            const oz = p.pos.z - (smp.p[1] + smp.dir[0] * p.lane);
+            p.along = Math.min(Math.max(p.along + ox * smp.dir[0] + oz * smp.dir[1], 0), p.way.length);
+            p.lane = Math.max(-8, Math.min(8, p.lane - ox * smp.dir[1] + oz * smp.dir[0]));
+            startFleeing(p, focus.x, focus.z, 12);
           }
         }
         root.position.copy(p.pos);
-        if (k.t > 6) p.way = null;
+        if (animate) animatePerson(p.parts, animDt, { speed: 0, grounded: true, vy: 0 }, p.phase);
+        if (!k.getsUp && k.t > 6) p.way = null;
         continue;
       }
+
+      // Pace: run away, stop now and then, or stroll.
+      if (p.flee > 0) p.flee -= dt;
+      else if (p.pause > 0) p.pause -= dt;
+      else if (Math.random() < dt / 25) p.pause = 2 + Math.random() * 5;
+      const want = p.flee > 0 ? FLEE_SPEED : p.pause > 0 ? 0 : p.pace;
+      p.speed += (want - p.speed) * Math.min(1, dt * (want > p.speed ? 2.5 : 4));
 
       p.along += p.dir * p.speed * dt;
       if (p.along < 0 || p.along > p.way.length) {
@@ -131,12 +287,21 @@ export function Pedestrians({ world }: { world: World }) {
         p.along = Math.min(Math.max(p.along, 0), p.way.length);
       }
       const smp = sampleAt(p.way.road.points, p.along);
+      // A shove from a blow moves them off their line for a moment.
+      if (p.push.lengthSq() > 0.01) {
+        p.along += (p.push.x * smp.dir[0] + p.push.z * smp.dir[1]) * dt;
+        p.lane += (p.push.x * -smp.dir[1] + p.push.z * smp.dir[0]) * dt;
+        p.push.multiplyScalar(Math.max(0, 1 - dt * 6));
+      }
       const dx = smp.dir[0] * p.dir;
       const dz = smp.dir[1] * p.dir;
       const px = smp.p[0] - smp.dir[1] * p.lane;
       const pz = smp.p[1] + smp.dir[0] * p.lane;
       p.pos.set(px, groundY(px, pz), pz);
-      p.heading = Math.atan2(-dz, dx);
+      // Turn smoothly towards where they're going (and back after facing an attacker).
+      let dh = Math.atan2(-dz, dx) - p.heading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      p.heading += dh * Math.min(1, dt * (p.push.lengthSq() > 0.01 ? 0 : 5));
 
       // Hit by the player's car?
       if (car) {
@@ -150,8 +315,12 @@ export function Pedestrians({ world }: { world: World }) {
             vel: new Vector3(v.x * 0.8, 3 + sp * 0.2, v.z * 0.8),
             spin: (Math.random() < 0.5 ? -1 : 1) * (4 + sp * 0.2),
             t: 0,
+            getsUp: false,
+            downAt: -1,
+            rising: false,
           };
           p.pos.y += 0.01;
+          p.parts.anim?.knockDown();
           addWanted(1, 2500);
           continue;
         }
@@ -160,7 +329,7 @@ export function Pedestrians({ world }: { world: World }) {
       root.position.copy(p.pos);
       root.rotation.set(0, p.heading, 0);
       p.phase += dt * p.speed * 4.2;
-      animateWalk(p.parts, p.phase, 0.8);
+      if (animate) animatePerson(p.parts, animDt, { speed: p.speed, grounded: true, vy: 0 }, p.phase);
     }
   });
 

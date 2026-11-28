@@ -6,16 +6,19 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BASE } from '@/lib/site';
 import { trackedGltf } from '../load-progress';
+import { HUMAN_HEIGHT, HumanAnimator, prepareHumanClips } from './human-anim';
 
 /**
  * Realistic people: Mixamo characters converted by tools/models (Blender) into
- * public/models/people/*.glb. They have no animation clips, so walking is driven procedurally
- * on the skeleton (see `poseHuman`).
+ * public/models/people/*.glb, with motion-captured clips (idle, walk, run, jumps, punches, kicks)
+ * driven by `HumanAnimator` (human-anim.ts). `poseHuman` is the procedural fallback for a model
+ * without clips.
  */
-export const HUMAN_VARIANTS = ['remy', 'ch07', 'ch21', 'ch22', 'ch31', 'ch42'] as const;
+// ch07 / ch22 / ch31 left out until they're reconverted with working animation clips.
+export const HUMAN_VARIANTS = ['remy', 'ch21', 'ch42'] as const;
 export type HumanVariant = (typeof HUMAN_VARIANTS)[number];
 
-const HEIGHT = 1.76;
+const HEIGHT = HUMAN_HEIGHT;
 
 let cache: Promise<Record<string, GLTF>> | null = null;
 /** Set once loading finished, so components mounted later render the real model on their first frame. */
@@ -28,7 +31,10 @@ export function loadHumans(): Promise<Record<string, GLTF>> {
     await Promise.all(
       HUMAN_VARIANTS.map(async (v) => {
         try {
-          out[v] = await trackedGltf(loader, `${BASE}/models/people/${v}.glb`);
+          const gltf = await trackedGltf(loader, `${BASE}/models/people/${v}.glb`);
+          // Clean up and measure the clips once, before any clone is made.
+          prepareHumanClips(gltf);
+          out[v] = gltf;
         } catch {
           // Missing model: that variant just isn't used.
         }
@@ -149,7 +155,32 @@ export function poseHuman(rig: HumanRig, phase: number, amount: number, run = 0)
   if (J.hips) J.hips.bone.position.y = rig.hipsRestY * (1 + Math.abs(c) * 0.018 * amount * (1 + run));
 }
 
-/** A cloned, height-normalised character facing +x (the game's forward), with its rig. */
+/**
+ * Sitting astride a motorbike: thighs forward and spread a little, knees bent down to the pegs,
+ * arms reaching forward to the bars, leaning into the ride. `lean` (radians) tilts the upper body
+ * a touch more into turns.
+ */
+export function poseRider(rig: HumanRig, crouch = 0.25) {
+  const J = rig.joints;
+  setJoint(J.thighL, qa.setFromAxisAngle(X, -1.35).multiply(qb.setFromAxisAngle(Z, 0.18)));
+  setJoint(J.thighR, qa.setFromAxisAngle(X, -1.35).multiply(qb.setFromAxisAngle(Z, -0.18)));
+  setJoint(J.kneeL, qa.setFromAxisAngle(X, 1.5));
+  setJoint(J.kneeR, qa.setFromAxisAngle(X, 1.5));
+  // Arms down from the T-pose, then forward to the handlebars.
+  qb.setFromAxisAngle(Z, -1.25);
+  setJoint(J.armL, qa.setFromAxisAngle(X, -1.05).multiply(qb));
+  qb.setFromAxisAngle(Z, 1.25);
+  setJoint(J.armR, qa.setFromAxisAngle(X, -1.05).multiply(qb));
+  setJoint(J.elbowL, qa.setFromAxisAngle(Y, -0.35));
+  setJoint(J.elbowR, qa.setFromAxisAngle(Y, 0.35));
+  setJoint(J.spine, qa.setFromAxisAngle(X, crouch));
+  if (J.hips) J.hips.bone.position.y = rig.hipsRestY;
+}
+
+/**
+ * A cloned, height-normalised character with its rig and (when the model has clips) its animator.
+ * Mixamo bodies face +z: the caller turns them to the game's +x.
+ */
 export function useHumanInstance(models: Record<string, GLTF> | null, variant: string) {
   return useMemo(() => {
     if (!models) return null;
@@ -164,6 +195,10 @@ export function useHumanInstance(models: Record<string, GLTF> | null, variant: s
       o.castShadow = true;
       o.frustumCulled = false;
     });
-    return { body, rig, scale, footY: -box.min.y * scale };
+    const clips = prepareHumanClips(gltf);
+    const anim = clips ? new HumanAnimator(body, clips) : null;
+    // Reachable from the scene graph (debugging from the console).
+    body.userData.anim = anim;
+    return { body, rig, anim, scale, footY: -box.min.y * scale };
   }, [models, variant]);
 }

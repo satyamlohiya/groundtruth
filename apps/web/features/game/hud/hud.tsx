@@ -39,8 +39,10 @@ import { StatusHud, StatusPanel } from './status';
 const CONTROLS: [string[], string][] = [
   [['W', 'A', 'S', 'D'], 'Walk / drive'],
   [['Mouse'], 'Look around (click first)'],
-  [['Shift'], 'Run'],
+  [['Shift'], 'Run (hold to sprint)'],
   [['Space'], 'Jump / handbrake'],
+  [['Click', 'Z'], 'Punch (press again for a combo)'],
+  [['Right click', 'X'], 'Kick'],
   [['F'], 'Get in / out of a car or the helicopter'],
   [['Space', 'Shift'], 'Helicopter: climb / descend'],
   [['A', 'D'], 'Helicopter: turn'],
@@ -186,7 +188,7 @@ export function Hud({
         )}
       >
         <Icon3D
-          name={mode === 'car' ? 'car' : mode === 'heli' ? 'helicopter' : 'walking-person'}
+          name={mode === 'car' ? 'car' : mode === 'heli' ? 'helicopter' : mode === 'bike' ? 'speedometer' : 'walking-person'}
           className="size-10 shrink-0 short:size-7"
         />
         <div className="min-w-0">
@@ -282,7 +284,7 @@ export function Hud({
       </div>
 
       {/* Bottom right: speed */}
-      {(mode === 'car' || mode === 'heli') && (
+      {(mode === 'car' || mode === 'heli' || mode === 'bike') && (
         <div
           className={cn(
             'absolute',
@@ -898,16 +900,40 @@ const PROP_CREDITS = [
     url: 'https://sketchfab.com/3d-models/garden-urn-c0c7f5fa24704a23b0f3cbdd689b8176',
   },
   {
-    title: 'Memorial of President T. Masaryk - Brno',
+    title: 'The statue of St. Jan Nepomucký',
     author: '3dhdscan',
     licence: 'CC BY 4.0',
-    url: 'https://sketchfab.com/3d-models/memorial-of-president-t-masaryk-brno-79db408340924199963082f569cbe65a',
+    url: 'https://sketchfab.com/3d-models/the-statue-of-st-jan-nepomucky-6b559515f88449138a9366d22b0ccaed',
   },
   {
-    title: 'The Old Fountain (Free)',
-    author: 'Shaddy',
+    title: 'Outdoor two-tier stone fountain',
+    author: 'AlejandroCossi',
     licence: 'CC BY 4.0',
-    url: 'https://sketchfab.com/3d-models/the-old-fountain-free-dd7909ffc4a84a45b3111030c51e43c6',
+    url: 'https://sketchfab.com/3d-models/outdoor-two-tier-stone-fountain-ef997f4900bf40c2a81445fd18056f8d',
+  },
+  {
+    title: 'Public Trash Bin 2',
+    author: 'Elasta Kristya',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/public-trash-bin-2-4f14b949e522401eadbd536904da5236',
+  },
+  {
+    title: 'Street bin',
+    author: 'Faheem Yusuf',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/street-bin-2b359b9b474a421b9532dea5342bff25',
+  },
+  {
+    title: 'Garbage Can / Bin',
+    author: 'Belonosoff',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/garbage-can-bin-8dca3d38daf44ef9b3866efdce2eb8bb',
+  },
+  {
+    title: 'Cedric-EC135- Waving-190 Rotor (helicopter)',
+    author: 'PatrickBiani',
+    licence: 'CC BY 4.0',
+    url: 'https://sketchfab.com/3d-models/cedric-ec135-waving-190-rotor-09fbae3edc0a44bea7dbb7ed7644df6b',
   },
 ];
 
@@ -1024,7 +1050,7 @@ function Credits() {
           <LandmarkCredits />
           <section>
             <h3 className="mb-1 font-semibold">People</h3>
-            <p className="text-muted-foreground">Characters from Adobe Mixamo.</p>
+            <p className="text-muted-foreground">Characters and motion-capture animations from Adobe Mixamo.</p>
           </section>
           <section>
             <h3 className="mb-1 font-semibold">Textures and icons</h3>

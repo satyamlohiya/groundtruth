@@ -40,8 +40,17 @@ Files in props/. Scaled, re-oriented, decimated and with smaller textures.
 | scooter.glb | [Vespa px125](https://sketchfab.com/3d-models/vespa-px125-d8d0022e70d048b4a87f7248655f73bf) | [alban](https://sketchfab.com/alban) | CC BY 4.0 |
 | motorbike.glb | [BMW bike](https://sketchfab.com/3d-models/bmw-bike-65ab5d6881b3480d996d0ec71af5038f) | [Aferar](https://sketchfab.com/agsaferar3) | CC BY 4.0 |
 | planter.glb | [Garden Urn](https://sketchfab.com/3d-models/garden-urn-c0c7f5fa24704a23b0f3cbdd689b8176) | [Lyskilde](https://sketchfab.com/longtail) | CC BY 4.0 |
-| statue.glb | [Memorial of President T. Masaryk - Brno](https://sketchfab.com/3d-models/memorial-of-president-t-masaryk-brno-79db408340924199963082f569cbe65a) | [3dhdscan](https://sketchfab.com/3dhdscan) | CC BY 4.0 |
-| fountain.glb | [The Old Fountain (Free)](https://sketchfab.com/3d-models/the-old-fountain-free-dd7909ffc4a84a45b3111030c51e43c6) (underground well removed) | [Shaddy](https://sketchfab.com/Shaddy) | CC BY 4.0 |
+| statue.glb | [The statue of St. Jan Nepomucký](https://sketchfab.com/3d-models/the-statue-of-st-jan-nepomucky-6b559515f88449138a9366d22b0ccaed) | [3dhdscan](https://sketchfab.com/3dhdscan) | CC BY 4.0 |
+| fountain.glb | [Outdoor two-tier stone fountain](https://sketchfab.com/3d-models/outdoor-two-tier-stone-fountain-ef997f4900bf40c2a81445fd18056f8d) | [AlejandroCossi](https://sketchfab.com/AlejandroCossi) | CC BY 4.0 |
+| bin-wood.glb | [Public Trash Bin 2](https://sketchfab.com/3d-models/public-trash-bin-2-4f14b949e522401eadbd536904da5236) | [Elasta Kristya](https://sketchfab.com/luca3d) | CC BY 4.0 |
+| bin-litter.glb | [Street bin](https://sketchfab.com/3d-models/street-bin-2b359b9b474a421b9532dea5342bff25) | [Faheem Yusuf](https://sketchfab.com/FameProductions) | CC BY 4.0 |
+| bin-post.glb | [Garbage Can / Bin](https://sketchfab.com/3d-models/garbage-can-bin-8dca3d38daf44ef9b3866efdce2eb8bb) | [Belonosoff](https://sketchfab.com/Belonosoff) | CC BY 4.0 |
+
+## Vehicles (Sketchfab)
+
+| File | Model | Author | Licence |
+|---|---|---|---|
+| vehicles/helicopter.glb | [Cedric-EC135- Waving-190 Rotor](https://sketchfab.com/3d-models/cedric-ec135-waving-190-rotor-09fbae3edc0a44bea7dbb7ed7644df6b) (pilot figure removed) | [PatrickBiani](https://sketchfab.com/PatrickBiani) | CC BY 4.0 |
 
 ## Trees (Sketchfab)
 

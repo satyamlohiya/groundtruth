@@ -158,6 +158,8 @@ export interface Chunk {
   pois?: Poi[];
   /** Monuments, statues/artwork, bus stops, bike parking/rental (street furniture, not signs). */
   features?: Poi[];
+  /** Real helipads / heliports (aeroway=helipad|heliport), centre points. */
+  helipads?: Vec2[];
   buildings: Building[];
   roads: Road[];
   areas: Area[];
@@ -198,6 +200,8 @@ export interface World {
   pois?: Poi[];
   /** Monuments, statues/artwork, bus stops, bike parking/rental. */
   features?: Poi[];
+  /** Real helipads / heliports. */
+  helipads?: Vec2[];
   /** Real street furniture / traffic signs from Mapillary, when loaded. */
   street?: StreetFeature[];
   streetCoverage?: Vec2[];

@@ -17,18 +17,49 @@ import { axis, keys, onKeyPress } from '../input';
 import { runtime } from '../runtime';
 import { useGame } from '../store';
 import { addWanted, hooks, useStatus } from '../wanted';
+import { isKnocked as isKnockedOrTaken } from '../scene/props/knock';
 import { interior } from '../interiors/state';
-import { animateWalk, Person, type PersonParts } from './models';
+import { animatePerson, Person, type PersonParts } from './models';
 import { WATER_DEPTH } from '../scene/drape';
 import { inWater } from '../water';
 import { groundY } from '../terrain';
 import { HELI_RANGE } from './helicopter';
+import { BIKE_RANGE, MODEL_YAW } from './motorbike';
+import { parked, takeParked } from '../scene/props/knock';
+import type { Placement } from '../scene/props/layout';
+import type { BikeModel } from '../store';
 
-const WALK = 3.4;
-const RUN = 7.5;
+/** Nearest rideable bike: one already in play, or a parked motorbike / scooter on the sidewalk. */
+export function nearestBike(
+  p: { x: number; z: number },
+): { kind: 'bike'; id: number; dist: number } | { kind: 'parked'; pl: Placement; model: BikeModel; dist: number } | undefined {
+  let best: ReturnType<typeof nearestBike>;
+  for (const [id, b] of runtime.bikes) {
+    const t = b.body.translation();
+    const d = Math.hypot(t.x - p.x, t.z - p.z);
+    if (d < BIKE_RANGE && (!best || d < best.dist)) best = { kind: 'bike', id, dist: d };
+  }
+  for (const [model, list] of [['motorbike', parked.motorbikes], ['scooter', parked.scooters]] as const) {
+    for (const pl of list) {
+      const d = Math.hypot(pl.p[0] - p.x, pl.p[1] - p.z);
+      if (d < BIKE_RANGE && (!best || d < best.dist) && !isKnockedOrTaken(pl)) best = { kind: 'parked', pl, model, dist: d };
+    }
+  }
+  return best;
+}
+
+/** On-foot speeds (m/s): a natural walk, a run (Shift) and a sprint once Shift is held a moment. */
+const WALK = 2.0;
+const RUN = 5.6;
+const SPRINT = 7.5;
+const SPRINT_AFTER = 1.2;
 const GRAVITY = 20;
 const SWIM = 1.8;
-const JUMP = 6.5;
+/** Take-off speeds: ~0.7 m standing jump, a bit more when running. */
+const JUMP = 5.2;
+const JUMP_RUN = 5.6;
+/** Punches / kicks turn you towards someone this close in front. */
+const AIM_RANGE = 2.8;
 /** How close you need to be to get into a car. */
 export const ENTER_RANGE = 4.5;
 
@@ -71,6 +102,14 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   const facing = useRef(runtime.startYaw);
   const speed = useRef(0);
   const phase = useRef(0);
+  /** For the animation: on the ground, how fast the feet are actually moving, Shift held for. */
+  const grounded = useRef(true);
+  const moveSpeed = useRef(0);
+  const shiftFor = useRef(0);
+  const spaceWas = useRef(false);
+  /** Time of the last Space press: a tap shorter than a physics step still jumps (and a press just
+   * before landing jumps on touchdown). */
+  const jumpAt = useRef(-1e9);
   const { world, rapier } = useRapier();
   const mode = useGame((s) => s.mode);
   const firstPerson = useGame((s) => s.cameraView === 'first');
@@ -92,6 +131,37 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     };
   }, [world]);
 
+  // Punch (left click / Z) and kick (right click / X), turning to face someone close in front.
+  useEffect(
+    () =>
+      onKeyPress((code) => {
+        if (code === 'Space') jumpAt.current = performance.now();
+        const kind =
+          code === 'Mouse0' || code === 'KeyZ' ? 'punch' : code === 'Mouse2' || code === 'KeyX' ? 'kick' : null;
+        if (!kind) return;
+        const s = useGame.getState();
+        const b = body.current;
+        const anim = parts.anim;
+        if (!b || !anim || s.mode !== 'foot' || s.paused || s.status !== 'ready' || runtime.swimming) return;
+        const wasAttacking = anim.attacking;
+        if (!anim.attack(kind) || wasAttacking) return;
+        const t = b.translation();
+        // Aim along the stick if it's held, else the way you face.
+        const f = axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
+        const r = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+        const yaw = runtime.cameraYaw;
+        let ax = Math.cos(yaw) * f + Math.sin(yaw) * r;
+        let az = -Math.sin(yaw) * f + Math.cos(yaw) * r;
+        if (Math.hypot(ax, az) < 0.1) {
+          ax = Math.cos(facing.current);
+          az = -Math.sin(facing.current);
+        }
+        const target = runtime.melee?.target(t.x, t.z, ax, az, AIM_RANGE);
+        facing.current = target ? Math.atan2(-(target.z - t.z), target.x - t.x) : Math.atan2(-az, ax);
+      }),
+    [parts],
+  );
+
   // F: get in / out of cars.
   useEffect(
     () =>
@@ -109,6 +179,10 @@ export function Player({ spawn }: { spawn: Vec2 }) {
           exitHeli(false);
           return;
         }
+        if (s.mode === 'bike') {
+          exitBike();
+          return;
+        }
         // The helicopter, if you're standing next to it.
         const heli = runtime.heli;
         const bp = b.translation();
@@ -120,7 +194,23 @@ export function Player({ spawn }: { spawn: Vec2 }) {
             return;
           }
         }
-        const near = nearestCar(new Vector3().copy(bp as Vector3));
+        // A bike right next to you (closer than any car): get on, or take a parked one.
+        const bike = nearestBike(bp);
+        const carNear = nearestCar(new Vector3().copy(bp as Vector3));
+        if (bike && (!carNear || bike.dist <= carNear.dist)) {
+          let id: number;
+          if (bike.kind === 'parked') {
+            takeParked(bike.pl);
+            id = s.addBike({ p: bike.pl.p, heading: bike.pl.yaw + MODEL_YAW, model: bike.model });
+          } else {
+            id = bike.id;
+            runtime.bikes.get(id)?.pickUp();
+          }
+          b.setEnabled(false);
+          s.set({ mode: 'bike', bikeId: id });
+          return;
+        }
+        const near = carNear;
         if (!near) return;
         let id = near.id;
         if (near.kind === 'npc') {
@@ -187,11 +277,37 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     s.set({ mode: 'foot', vehicleId: null });
   }
 
+  /** Step off a bike on its left (or get thrown off it after a crash). */
+  function exitBike() {
+    const s = useGame.getState();
+    const b = body.current;
+    const bike = s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    if (!b || s.mode !== 'bike') return;
+    if (bike) {
+      const t = bike.body.translation();
+      const h = bike.yaw;
+      // Left of travel = (-sin h, -cos h) in x/z.
+      const x = t.x - Math.sin(h) * 1.1;
+      const z = t.z - Math.cos(h) * 1.1;
+      const y = Math.max(t.y + 0.4, groundY(x, z) + 1);
+      b.setEnabled(true);
+      b.setTranslation({ x, y, z }, true);
+      b.setNextKinematicTranslation({ x, y, z });
+      facing.current = h;
+    } else b.setEnabled(true);
+    vy.current = 0;
+    s.set({ mode: 'foot', bikeId: null });
+  }
+
   /** Step out on the driver's (left) side. */
   function exitCar() {
     const s = useGame.getState();
     if (s.mode === 'heli') {
       exitHeli(true);
+      return;
+    }
+    if (s.mode === 'bike') {
+      exitBike();
       return;
     }
     const b = body.current;
@@ -233,43 +349,67 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       tNow.y - 0.88 < surface - 0.3 &&
       inWater(useGame.getState().world, tNow.x, tNow.z);
     runtime.swimming = swimming;
+    const anim = parts.anim;
+    const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    shiftFor.current = shift && len > 0 ? shiftFor.current + dt : 0;
     const target =
       len > 0
         ? swimming
           ? SWIM
-          : keys.has('ShiftLeft') || keys.has('ShiftRight')
-            ? RUN
+          : shift
+            ? shiftFor.current > SPRINT_AFTER
+              ? SPRINT
+              : RUN
             : WALK
         : 0;
-    if (len > 0) {
+    // No turning mid-punch (the attack already faced its target).
+    if (len > 0 && !anim?.attacking) {
       mx /= len;
       mz /= len;
       const want = Math.atan2(-mz, mx);
       let d = want - facing.current;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       facing.current += d * Math.min(1, dt * 12);
+    } else if (len > 0) {
+      mx /= len;
+      mz /= len;
     }
-    speed.current += (target - speed.current) * Math.min(1, dt * 10);
+    // Speed up gently (no instant sprint), slow down quicker.
+    const k = target > speed.current ? 5 : 10;
+    speed.current += (target - speed.current) * Math.min(1, dt * k);
+    const scale = swimming ? 1 : (anim?.moveScale ?? 1);
+    const sp = speed.current * scale;
+    moveSpeed.current = len > 0 ? sp : 0;
     runtime.playerFacing = facing.current;
-    runtime.playerSpeed = len > 0 ? speed.current : 0;
-    const grounded = c.computedGrounded();
+    runtime.playerSpeed = len > 0 ? sp : 0;
+    const onGround = c.computedGrounded();
+    const space = keys.has('Space') && !!input;
     if (swimming) {
       // Float with the head just above the water.
       vy.current = (surface - 0.55 - tNow.y) * 4;
     } else {
-      if (grounded) {
+      if (onGround) {
         vy.current = Math.max(vy.current, -1);
-        if (keys.has('Space') && input) vy.current = JUMP;
+        // One jump per press (holding Space doesn't bunny-hop), not in the middle of a punch.
+        const pressed = (space && !spaceWas.current) || performance.now() - jumpAt.current < 150;
+        if (pressed && input && !anim?.attacking) {
+          jumpAt.current = -1e9;
+          const running = len > 0 && speed.current > 3;
+          vy.current = running ? JUMP_RUN : JUMP;
+          anim?.jump(running, vy.current);
+        }
       }
       vy.current -= GRAVITY * dt;
     }
+    spaceWas.current = space;
     const desired = {
-      x: (len > 0 ? mx : Math.cos(facing.current) * 0) * speed.current * dt,
+      x: (len > 0 ? mx : 0) * sp * dt,
       y: vy.current * dt,
-      z: (len > 0 ? mz : 0) * speed.current * dt,
+      z: (len > 0 ? mz : 0) * sp * dt,
     };
     // Sensors (e.g. interior doorways that stop the camera) never block walking.
     c.computeColliderMovement(col, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+    grounded.current = swimming || c.computedGrounded();
     const m = c.computedMovement();
     const t = b.translation();
     let nx = t.x + m.x;
@@ -304,13 +444,18 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   useFrame((_, dt) => {
     if (!visual.current) return;
     visual.current.rotation.y = facing.current;
-    phase.current += dt * speed.current * 2.6;
-    animateWalk(
-      parts,
-      phase.current,
-      Math.min(1, speed.current / WALK),
-      Math.max(0, Math.min(1, (speed.current - WALK) / (RUN - WALK))),
-    );
+    if (useGame.getState().mode !== 'foot') return;
+    const s = Math.min(dt, 0.1);
+    phase.current += s * moveSpeed.current * 2.6;
+    animatePerson(parts, s, { speed: moveSpeed.current, grounded: grounded.current, vy: vy.current }, phase.current, WALK);
+    // Punches / kicks landing this frame.
+    const anim = parts.anim;
+    const b = body.current;
+    if (!anim || !b) return;
+    for (const h of anim.consumeHits()) {
+      const t = b.translation();
+      runtime.melee?.hit(t.x, t.z, Math.cos(facing.current), -Math.sin(facing.current), h.reach, h.kind, h.clip);
+    }
   });
 
   return (

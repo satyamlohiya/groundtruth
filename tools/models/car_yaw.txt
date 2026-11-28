@@ -1,1 +1,2 @@
 # <car file name without extension> <extra turn in degrees>  (front must face +X = game forward)
+sedan-bmw-e30 180

@@ -11,6 +11,9 @@
 - assets/incoming/trees/<species>[-<variant>].glb (broad, pine, palm) -> public/models/trees/<name>.glb
   Unit height (the game scales each tree to its own height), origin at the foot of the trunk.
   Not decimated: decimation tears the alpha-textured leaf cards.
+- assets/incoming/heli/helicopter.glb -> public/models/vehicles/helicopter.glb
+  Three meshes: "body", "rotor_main" (origin at the hub, spins about Y) and "rotor_tail" (origin at
+  its hub, spins about Z). Nose along +X, skids at y = 0, real size (metres).
 - assets/incoming/characters/*.fbx (Mixamo, "With Skin") and animations/*.fbx ("Without Skin")
   -> public/models/people/<name>.glb with every animation as a named clip (walk, run, idle, ...).
 """
@@ -25,7 +28,8 @@ import bpy
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 IN, OUT = argv[0], argv[1]
-# Optional 3rd argument: only convert inputs whose file name contains one of these comma-separated words.
+# Optional 3rd argument: only convert inputs whose file name contains one of these comma-separated words
+# ("people" = just the characters).
 ONLY = [w for w in argv[2].split(",") if w] if len(argv) > 2 else []
 
 
@@ -401,6 +405,10 @@ def convert_people(char_dir, anim_dir):
         reset()
         import_any(os.path.join(char_dir, c))
         arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+        # Some Mixamo characters name bones "mixamorig8:Hips" etc.; the animations use "mixamorig:".
+        # Unify them, or the clips don't bind and the character stays in the T-pose.
+        for bone in arm.data.bones:
+            bone.name = re.sub(r"^mixamorig\d+:", "mixamorig:", bone.name)
         if arm.animation_data is None:
             arm.animation_data_create()
         # Each animation FBX brings its own armature + action: keep the action, drop the rest.
@@ -502,9 +510,14 @@ PROPS = {
     "scooter": (1.15, 5000, False, "long+x"),
     "motorbike": (1.1, 6000, False, "long+x"),
     # Squares and parks.
-    "statue": (2.8, 8000, False, None),
-    "fountain": (3.0, 8000, False, None),
+    # Photo scans: one per square, so they can keep more detail.
+    "statue": (4.2, 16000, False, None),
+    "fountain": (3.4, 16000, False, None),
     "planter": (1.4, 3000, False, None),
+    # Extra litter-bin designs (the game mixes them with "bin" so a street doesn't repeat one model).
+    "bin-wood": (1.0, 2500, False, None),
+    "bin-litter": (1.05, 2500, False, None),
+    "bin-post": (1.0, 2500, False, None),
 }
 
 
@@ -577,6 +590,93 @@ def convert_prop(path):
     print(f"prop {name}: {tris} tris, size {tuple(round(v, 2) for v in (hi - lo))} m")
 
 
+def convert_heli(path):
+    """Helicopter: keep the rotors as separate meshes (the game spins them), drop anything else
+    (pilot figures, skeletons), nose to +X, skids on the ground."""
+    import mathutils
+
+    reset()
+    import_any(unzip_if_needed(path))
+    bpy.context.scene.frame_set(0)
+    for o in list(bpy.context.scene.objects):
+        o.animation_data_clear()
+
+    def under(o, word):
+        p = o
+        while p is not None:
+            if word in p.name.lower():
+                return True
+            p = p.parent
+        return False
+
+    keep = [o for o in meshes() if under(o, "ec135")]
+    for o in list(bpy.context.scene.objects):
+        if o.type in ("MESH", "ARMATURE", "LIGHT", "CAMERA") and o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    groups = {"rotor_tail": [], "rotor_main": [], "body": []}
+    for o in keep:
+        # The rotor head ("3DGeom-1") turns with the blades.
+        main = under(o, "dummy_rotor") or under(o, "3dgeom-1_")
+        groups["rotor_tail" if under(o, "dummy_rotorarr") else "rotor_main" if main else "body"].append(o)
+    # Bake world transforms into each mesh, then join per group.
+    for o in keep:
+        me = o.data.copy()
+        me.transform(o.matrix_world)
+        o.data = me
+        o.parent = None
+        o.matrix_world = mathutils.Matrix.Identity(4)
+    for o in list(bpy.context.scene.objects):
+        if o.type == "EMPTY":
+            bpy.data.objects.remove(o, do_unlink=True)
+    objs = {}
+    for name, os_ in groups.items():
+        if not os_:
+            raise ValueError(f"no {name} meshes")
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in os_:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = os_[0]
+        if len(os_) > 1:
+            bpy.ops.object.join()
+        o = bpy.context.view_layer.objects.active
+        o.name = name
+        objs[name] = o
+
+    def bbox(o):
+        ps = [v.co for v in o.data.vertices]
+        lo = mathutils.Vector((min(p.x for p in ps), min(p.y for p in ps), min(p.z for p in ps)))
+        hi = mathutils.Vector((max(p.x for p in ps), max(p.y for p in ps), max(p.z for p in ps)))
+        return lo, hi
+
+    def each(m):
+        for o in objs.values():
+            o.data.transform(m)
+            o.data.update()
+
+    # Up: Blender Z. Tail rotor towards -X (nose +X).
+    blo, bhi = bbox(objs["body"])
+    tlo, thi = bbox(objs["rotor_tail"])
+    bc = (blo + bhi) / 2
+    tc = (tlo + thi) / 2
+    each(mathutils.Matrix.Rotation(math.pi - math.atan2(tc.y - bc.y, tc.x - bc.x), 4, "Z"))
+    # Already in metres (the pilot figure that came with it is 1.88 m tall): no rescale.
+    # Skids on the ground, fuselage centred.
+    blo, bhi = bbox(objs["body"])
+    each(mathutils.Matrix.Translation((-(blo.x + bhi.x) / 2, -(blo.y + bhi.y) / 2, -blo.z)))
+    # Rotor origins at their hubs (centre of their bounding boxes).
+    for name in ("rotor_main", "rotor_tail"):
+        o = objs[name]
+        lo, hi = bbox(o)
+        c = (lo + hi) / 2
+        o.data.transform(mathutils.Matrix.Translation(-c))
+        o.location = c
+    tris = decimate_to(40000)
+    shrink_images(1024)
+    export(os.path.join(OUT, "vehicles", "helicopter.glb"))
+    lo, hi = bbox(objs["body"])
+    print(f"helicopter: {tris} tris, body {tuple(round(v, 2) for v in (hi - lo))} m, "
+          f"main hub {tuple(round(v, 2) for v in objs['rotor_main'].location)}, tail hub {tuple(round(v, 2) for v in objs['rotor_tail'].location)}")
+
 
 def colour_maps_only():
     """Drop every texture that doesn't feed Base Color / Alpha (normal, roughness, AO maps)."""
@@ -643,6 +743,14 @@ for f in sorted(os.listdir(props_dir)) if os.path.isdir(props_dir) else []:
         except Exception as e:
             print(f"prop {f} failed: {e}")
 
+heli_dir = os.path.join(IN, "heli")
+for f in sorted(os.listdir(heli_dir)) if os.path.isdir(heli_dir) else []:
+    if os.path.splitext(f)[1].lower() in (".glb", ".gltf", ".fbx", ".obj", ".zip") and wanted(f):
+        try:
+            convert_heli(os.path.join(heli_dir, f))
+        except Exception as e:
+            print(f"helicopter {f} failed: {e}")
+
 landmarks = os.path.join(IN, "landmarks")
 for f in sorted(os.listdir(landmarks)) if os.path.isdir(landmarks) else []:
     if os.path.splitext(f)[1].lower() in (".glb", ".gltf", ".fbx", ".obj", ".zip") and wanted(f):
@@ -658,5 +766,6 @@ for f in sorted(os.listdir(cars)) if os.path.isdir(cars) else []:
             convert_car(os.path.join(cars, f))
         except Exception as e:  # keep going with the others
             print(f"car {f} failed: {e}")
-if not ONLY:
+# `people` as the filter converts only the characters (+ their animations).
+if not ONLY or "people" in ONLY:
     convert_people(os.path.join(IN, "characters"), os.path.join(IN, "animations"))

@@ -19,8 +19,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useGame, type CarModel } from '../store';
-import { HUMAN_VARIANTS, poseHuman, useHumanInstance, useHumans, type HumanRig } from './people';
+import { HUMAN_VARIANTS, poseHuman, poseRider, useHumanInstance, useHumans, type HumanRig } from './people';
 import { useCarBody, useCarModels } from './car-models';
+import type { AnimInput, HumanAnimator } from './human-anim';
 
 export const CAR_COLORS = [
   '#9b1c1c', '#1f2a3a', '#e9eaec', '#8a8f96', '#2a5d9f', '#1d5e52', '#4b2e6b', '#b35a1f',
@@ -526,6 +527,8 @@ export interface PersonParts {
   armR: Group | null;
   /** Skeleton of the realistic (Mixamo) body when it's in use. */
   rig?: HumanRig | null;
+  /** Motion-capture animator of that body (null for models without clips / the simple body). */
+  anim?: HumanAnimator | null;
 }
 
 const HAIR = ['#1b1410', '#2d1d12', '#4a3020', '#6b4a2b', '#a87b4f', '#d6b37a', '#8c8c8c', '#2a2a2a'];
@@ -612,6 +615,7 @@ export function Person({
   const human = useHumanInstance(models, pick);
   useEffect(() => {
     parts.rig = human?.rig ?? null;
+    parts.anim = human?.anim ?? null;
   }, [human, parts]);
   if (human) {
     return (
@@ -681,7 +685,31 @@ function SimplePerson({ parts, shirt, pants, skin }: { parts: PersonParts; shirt
   );
 }
 
+/**
+ * Animate a person for this frame: the motion-capture animator when the body has one, otherwise
+ * the procedural walk (`phase` advanced by the caller, `walkSpeed` = speed of a full walk).
+ */
+export function animatePerson(parts: PersonParts, dt: number, input: AnimInput, phase: number, walkSpeed = 1.5) {
+  if (parts.anim) {
+    parts.anim.update(dt, input);
+    return;
+  }
+  animateWalk(parts, phase, Math.min(1, input.speed / walkSpeed), Math.max(0, Math.min(1, (input.speed - walkSpeed) / (walkSpeed * 2))));
+}
+
 /** Swing legs/arms for a walk cycle. `phase` in radians, `amount` 0..1, `run` 0..1. */
+/** Seated on a motorbike (see poseRider); the simple procedural body just bends its legs. */
+export function animateRide(parts: PersonParts) {
+  if (parts.rig) {
+    poseRider(parts.rig);
+    return;
+  }
+  if (parts.legL) parts.legL.rotation.z = 1.3;
+  if (parts.legR) parts.legR.rotation.z = 1.3;
+  if (parts.armL) parts.armL.rotation.z = 1.1;
+  if (parts.armR) parts.armR.rotation.z = 1.1;
+}
+
 export function animateWalk(parts: PersonParts, phase: number, amount: number, run = 0) {
   if (parts.rig) {
     poseHuman(parts.rig, phase, amount, run);

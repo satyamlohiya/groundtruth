@@ -57,10 +57,23 @@ export function useInput(canvas: HTMLElement | null) {
     const wheel = (e: WheelEvent) => {
       mouse.wheel += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     };
+    // While the mouse is captured, buttons are game input (punch / kick): reported to the key-press
+    // handlers as 'Mouse0' (left) and 'Mouse2' (right).
+    const button = (e: MouseEvent) => {
+      if (document.pointerLockElement !== canvas) return;
+      pressHandlers.forEach((fn) => fn(`Mouse${e.button}`));
+    };
+    const menu = (e: MouseEvent) => {
+      if (document.pointerLockElement === canvas) e.preventDefault();
+    };
     canvas.addEventListener('click', click);
+    canvas.addEventListener('mousedown', button);
+    canvas.addEventListener('contextmenu', menu);
     canvas.addEventListener('wheel', wheel, { passive: true });
     window.addEventListener('mousemove', move);
     return () => {
+      canvas.removeEventListener('mousedown', button);
+      canvas.removeEventListener('contextmenu', menu);
       canvas.removeEventListener('click', click);
       canvas.removeEventListener('wheel', wheel);
       window.removeEventListener('mousemove', move);

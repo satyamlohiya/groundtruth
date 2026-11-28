@@ -203,7 +203,7 @@ function respawn(world: World) {
     b.setNextKinematicTranslation({ x: spot[0], y: 1.2, z: spot[1] });
   }
   runtime.focus.set(spot[0], 0, spot[1]);
-  s.set({ mode: 'foot', vehicleId: null, health: 100, wanted: 0, cash: Math.max(0, s.cash - 100) });
+  s.set({ mode: 'foot', vehicleId: null, bikeId: null, health: 100, wanted: 0, cash: Math.max(0, s.cash - 100) });
 }
 
 /** One chasing police car: ray-cast vehicle with a greedy follow-the-roads-to-the-player AI. */

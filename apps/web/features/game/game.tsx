@@ -22,6 +22,7 @@ import { Player } from './entities/player';
 import { Traffic } from './entities/traffic';
 import { Vehicle } from './entities/vehicle';
 import { Helicopter } from './entities/helicopter';
+import { Motorbike } from './entities/motorbike';
 import { Hud } from './hud/hud';
 import { LoadingScreen } from './hud/loading-screen';
 import { assetProgress, onAssetProgress } from './load-progress';
@@ -86,6 +87,8 @@ export function Game() {
       streaming: 0,
       mission: null,
       vehicles: [],
+      bikes: [],
+      bikeId: null,
       mode: 'foot',
       vehicleId: null,
       paused: false,
@@ -98,7 +101,7 @@ export function Game() {
       // Landmark models (manifest is tiny and cached): nothing may spawn inside them.
       const zones = zonesFor(await loadManifest(), w.center);
       if (ctrl.signal.aborted) return;
-      const { player, facing, vehicles, heliPad } = setupWorld(w, zones);
+      const { player, facing, vehicles, heliPad, bike } = setupWorld(w, zones);
       set({ progress: { stage: 'Loading cars, people and textures', loaded: 0, map: 1 } });
       // Photo facade kits for this country, if there are any (falls back to procedural facades).
       await Promise.all([assetsP, loadFacades(w.place.countryCode)]);
@@ -106,6 +109,7 @@ export function Game() {
       runtime.focus.set(player[0], 0, player[1]);
       runtime.startYaw = facing;
       for (const v of vehicles) useGame.getState().addVehicle(v);
+      if (bike) useGame.getState().addBike(bike);
       setSpawn(player);
       set({
         world: latest?.w ?? w,
@@ -267,6 +271,7 @@ function World3D({
   const vehicles = useGame((s) => s.vehicles);
   const chunks = useGame((s) => s.chunks);
   const heliPad = useGame((s) => s.heliPad);
+  const bikes = useGame((s) => s.bikes);
   return (
     <>
       <City world={world} chunks={chunks} />
@@ -275,6 +280,9 @@ function World3D({
         <Vehicle key={v.id} spawn={v} />
       ))}
       {heliPad && <Helicopter pad={heliPad} />}
+      {bikes.map((b) => (
+        <Motorbike key={b.id} spawn={b} />
+      ))}
       <Traffic world={world} />
       <StreetLife world={world} />
       <Pedestrians world={world} />

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Chunk, Vec2, World } from '@groundtruth/osm';
 
-export type Mode = 'foot' | 'car' | 'heli';
+export type Mode = 'foot' | 'car' | 'heli' | 'bike';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 export interface VehicleSpawn {
@@ -15,6 +15,17 @@ export interface VehicleSpawn {
 }
 
 export type CarModel = 'sedan' | 'hatch' | 'van' | 'taxi' | 'sport';
+
+/** A rideable two-wheeler (parked, or the one you're on). */
+export interface BikeSpawn {
+  id: number;
+  p: Vec2;
+  /** Yaw, as VehicleSpawn.heading. */
+  heading: number;
+  model: BikeModel;
+}
+
+export type BikeModel = 'motorbike' | 'scooter';
 
 export interface Mission {
   target: Vec2;
@@ -57,6 +68,9 @@ interface GameState {
   mode: Mode;
   vehicleId: number | null;
   vehicles: VehicleSpawn[];
+  /** Rideable motorbikes / scooters, and the one you're riding (mode 'bike'). */
+  bikes: BikeSpawn[];
+  bikeId: number | null;
   /** Where the helicopter starts (an open spot near the player), if there's room for one. */
   heliPad: Vec2 | null;
   nextVehicleId: number;
@@ -96,6 +110,7 @@ interface GameState {
   showPhone: boolean;
   set: (patch: Partial<GameState>) => void;
   addVehicle: (v: Omit<VehicleSpawn, 'id'>) => number;
+  addBike: (b: Omit<BikeSpawn, 'id'>) => number;
   removeVehicle: (id: number) => void;
 }
 
@@ -131,6 +146,8 @@ export const useGame = create<GameState>()(
       mode: 'foot',
       vehicleId: null,
       vehicles: [],
+      bikes: [],
+      bikeId: null,
       nextVehicleId: 1,
       paused: false,
       showMap: false,
@@ -162,6 +179,11 @@ export const useGame = create<GameState>()(
       addVehicle: (v) => {
         const id = get().nextVehicleId;
         set((s) => ({ vehicles: [...s.vehicles, { ...v, id }], nextVehicleId: id + 1 }));
+        return id;
+      },
+      addBike: (b) => {
+        const id = get().nextVehicleId;
+        set((s) => ({ bikes: [...s.bikes, { ...b, id }], nextVehicleId: id + 1 }));
         return id;
       },
       removeVehicle: (id) => set((s) => ({ vehicles: s.vehicles.filter((v) => v.id !== id) })),

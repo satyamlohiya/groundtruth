@@ -22,6 +22,8 @@ export function Minimap({ world }: { world: World }) {
   const target = mission ? proj.toLatLon(mission.target[0], mission.target[1]) : null;
   const waypoint = useGame((s) => s.waypoint);
   const wp = waypoint ? proj.toLatLon(waypoint[0], waypoint[1]) : null;
+  const heliPad = useGame((s) => s.heliPad);
+  const heli = heliPad ? proj.toLatLon(heliPad[0], heliPad[1]) : null;
   const route = useGame((s) => s.route);
   const routeLngLat = useMemo(
     () =>
@@ -60,6 +62,15 @@ export function Minimap({ world }: { world: World }) {
       >
         {routeLngLat && routeLngLat.length > 1 && (
           <MapRoute id="mini-route" coordinates={routeLngLat} color="#fbbf24" width={6} opacity={0.9} interactive={false} />
+        )}
+        {heli && (
+          <MapMarker longitude={heli.lon} latitude={heli.lat}>
+            <MarkerContent>
+              <div className="flex size-5 items-center justify-center rounded-full border border-white/30 bg-sky-700/90 text-[10px] font-black text-white shadow">
+                H
+              </div>
+            </MarkerContent>
+          </MapMarker>
         )}
         {wp && (
           <MapMarker longitude={wp.lon} latitude={wp.lat}>

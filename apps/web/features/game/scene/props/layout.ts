@@ -180,6 +180,14 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     return true;
   };
   const take = (p: Vec2) => taken.add(p);
+  // Litter bins: real streets have one every block or so, not every few metres.
+  const binGrid = new PointGrid(20);
+  const binOk = (p: Vec2, spacing: number) => !binGrid.anyWithin(p, spacing, true);
+  const addBin = (p: Vec2, yaw: number) => {
+    out.bins.push({ p, yaw });
+    binGrid.add(p);
+    take(p);
+  };
 
   /* ---- Signals, crosswalks, stop lines ---- */
   const crossings: Vec2[] = [];
@@ -248,16 +256,22 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
         take(p);
         break;
       }
-      case 'hydrant':
-      case 'bin': {
-        const p = kerb(f.kind === 'bin' ? 0.6 : 0.45);
+      case 'hydrant': {
+        const p = kerb(0.45);
         if (!free(p, 1.5)) break;
-        (f.kind === 'bin' ? out.bins : out.hydrants).push({ p, yaw: yawOf(dir) });
+        out.hydrants.push({ p, yaw: yawOf(dir) });
         take(p);
         break;
       }
+      case 'bin': {
+        // Detections of one bin from several photos land a few metres apart: keep one per 15 m.
+        const p = kerb(0.8);
+        if (!free(p, 1.5) || !binOk(p, 15)) break;
+        addBin(p, yawOf(dir));
+        break;
+      }
       case 'bench': {
-        const p = kerb(Math.max(1.1, seg.sw - 0.55));
+        const p = kerb(Math.max(0.8, seg.sw - 0.45));
         if (!free(p, 2.5)) break;
         out.benches.push({ p, yaw: towardRoad });
         take(p);
@@ -323,15 +337,15 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
           out.hydrants.push({ p: c.p, yaw: yawOf(c.dir) });
           take(c.p);
         }
+      } else if (h < 0.11) {
+        // Set back from the kerb edge so it reads as on the pavement, not the road.
+        const c = at(d, sd, hw + Math.min(0.8, sw * 0.45));
+        if (!nearJunction(c.p, 6) && free(c.p, 2) && binOk(c.p, 45)) addBin(c.p, yawOf(c.dir));
       } else if (h < 0.16) {
-        const c = at(d, sd, hw + 0.6);
-        if (!nearJunction(c.p, 6) && free(c.p, 2)) {
-          out.bins.push({ p: c.p, yaw: yawOf(c.dir) });
-          take(c.p);
-        }
+        // (Nothing here: was more bins.)
       } else if (h < 0.22) {
         // Benches back onto the building side, facing the road.
-        const c = at(d, sd, hw + Math.max(1.1, sw - 0.55));
+        const c = at(d, sd, hw + Math.max(0.8, sw - 0.45));
         if (!nearJunction(c.p, 8) && free(c.p, 3) && !buildings.contains([c.p[0] + c.n[0] * sd * 0.8, c.p[1] + c.n[1] * sd * 0.8])) {
           out.benches.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) });
           take(c.p);
@@ -354,7 +368,7 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
           (hash01(seed * 31 + i, 10) < 0.6 ? out.scooters : out.motorbikes).push({ p: c.p, yaw });
           take(c.p);
         }
-      } else if (h < 0.36 && sw >= 2.2) {
+      } else if (h < 0.36 && sw >= 1.7) {
         // Flower urns on wide sidewalks (roads ~10 m+), against the building side.
         const c = at(d, sd, hw + sw - 0.6);
         if (!nearJunction(c.p, 8) && free(c.p, 2)) {
@@ -378,39 +392,25 @@ export function layoutProps(world: World, signals: Signals): PropLayout {
     }
   }
 
-  /* ---- Squares and parks: a fountain or a statue in the middle ---- */
+  /* ---- Squares and parks: a fountain in the middle of some (no made-up statues) ---- */
   const trees = new PointGrid(10);
   for (const t of world.trees) trees.add(t);
-  // There's one statue model: keep them far apart so the same bust doesn't repeat on every square.
   const monuments = new PointGrid(60);
   for (const a of world.areas) {
     if (a.kind !== 'plaza' && a.kind !== 'park') continue;
     const size = area(a.outer);
-    if (size < (a.kind === 'plaza' ? 300 : 2500)) continue;
+    // Fountains (about 5 m across) need a big enough open space.
+    if (size <= 1500 || hash01(a.id, 11) >= 0.55) continue;
     const c = centroid(a.outer);
     if (!pointInRing(c, a.outer) || a.holes.some((h) => pointInRing(c, h))) continue;
-    // Fountains (5.6 m across) need a big enough open space; otherwise a statue.
-    const fountain = size > 1500 && hash01(a.id, 11) < 0.55;
-    const r = fountain ? 3.3 : 1;
+    const r = 3.3;
     // Ring of points around it: all inside the area, off roads and out of buildings.
     const ring = Array.from({ length: 8 }, (_, k): Vec2 => [c[0] + Math.cos((k * Math.PI) / 4) * r, c[1] + Math.sin((k * Math.PI) / 4) * r]);
-    if (!free(c, r + 1) || trees.anyWithin(c, r + 1.5, true) || monuments.anyWithin(c, fountain ? 150 : 250, true)) continue;
+    if (!free(c, r + 1) || trees.anyWithin(c, r + 1.5, true) || monuments.anyWithin(c, 150, true)) continue;
     if (ring.some((p) => !pointInRing(p, a.outer) || buildings.contains(p) || roadIndex.onRoad(p, 0.5))) continue;
-    // Random facing (deterministic per area).
-    (fountain ? out.fountains : out.statues).push({ p: c, yaw: hash01(a.id, 12) * Math.PI * 2 });
+    out.fountains.push({ p: c, yaw: hash01(a.id, 12) * Math.PI * 2 });
     take(c);
     monuments.add(c);
-    // A pair of flower urns flanking a statue.
-    if (!fountain && size > 800) {
-      const yaw = hash01(a.id, 12) * Math.PI * 2;
-      for (const sd of [-1, 1]) {
-        const p: Vec2 = [c[0] - Math.sin(yaw) * 2.2 * sd, c[1] - Math.cos(yaw) * 2.2 * sd];
-        if (pointInRing(p, a.outer) && free(p, 1)) {
-          out.planters.push({ p, yaw });
-          take(p);
-        }
-      }
-    }
   }
 
   return out;

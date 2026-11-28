@@ -56,6 +56,8 @@ export function AudioSync() {
       s.mode === 'car' && s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
     let speed = 0;
     let slip = 0;
+    const bike = s.mode === 'bike' && s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    if (bike) speed = Math.abs(bike.speed);
     if (v) {
       speed = Math.abs(v.controller.currentVehicleSpeed());
       const r = v.body.rotation();
@@ -77,11 +79,11 @@ export function AudioSync() {
     }
     Object.assign(scape.current, surveyMotion(f.x, f.y, f.z));
     const throttle =
-      v && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'))
+      (v || bike) && (keys.has('KeyW') || keys.has('ArrowUp') || keys.has('KeyS') || keys.has('ArrowDown'))
         ? 1
         : 0;
     gameAudio.update({
-      driving: !!v,
+      driving: !!v || !!bike,
       speed,
       throttle,
       slip,

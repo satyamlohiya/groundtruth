@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { closestOnSegment, type World } from '@groundtruth/osm';
-import { bodyHeading, nearestCar } from './entities/player';
+import { bodyHeading, nearestBike, nearestCar } from './entities/player';
 import { interiorPrompt } from './interiors/interiors';
 import { runtime } from './runtime';
 import { HELI_RANGE } from './entities/helicopter';
@@ -25,7 +25,11 @@ export function HudSync({ world, onPrompt }: { world: World; onPrompt: (p: strin
     let heading = runtime.cameraYaw;
     let speed = 0;
     let altitude = 0;
-    if (s.mode === 'heli' && runtime.heli) {
+    const bike = s.mode === 'bike' && s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    if (bike) {
+      heading = bike.yaw;
+      speed = Math.abs(bike.speed) * 3.6;
+    } else if (s.mode === 'heli' && runtime.heli) {
       const h = runtime.heli;
       heading = h.yaw;
       speed = Math.hypot(h.vel.x, h.vel.z) * 3.6;
@@ -65,7 +69,10 @@ export function HudSync({ world, onPrompt }: { world: World; onPrompt: (p: strin
         if (Math.hypot(t.x - f.x, t.z - f.z) < HELI_RANGE && Math.abs(t.y - f.y - 1.5) < 4) p = 'Press F to fly the helicopter';
       }
       const near = p ? undefined : nearestCar(f);
-      if (near) p = near.kind === 'npc' ? 'Press F to take this car' : 'Press F to get in';
+      const nearBike = p ? undefined : nearestBike(f);
+      if (nearBike && (!near || nearBike.dist <= near.dist))
+        p = nearBike.kind === 'parked' ? `Press F to ride this ${nearBike.model}` : 'Press F to get on';
+      else if (near) p = near.kind === 'npc' ? 'Press F to take this car' : 'Press F to get in';
     } else if (s.mode === 'heli' && runtime.heli) {
       const h = runtime.heli;
       if (h.rotor < 0.9 && h.altitude < 0.5) p = 'Rotor spinning up…';

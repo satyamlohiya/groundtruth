@@ -37,12 +37,27 @@ export interface HeliHandle {
   rotor: number;
 }
 
+export interface BikeHandle {
+  id: number;
+  body: RapierRigidBody;
+  /** Visual root, for the camera. */
+  object: Object3D;
+  readonly yaw: number;
+  /** Signed speed along the heading, m/s. */
+  readonly speed: number;
+  /** Lying on its side after a crash. */
+  readonly fallen: boolean;
+  /** Stand it back up (getting on a fallen bike). */
+  pickUp(): void;
+}
+
 export const runtime = {
   /** Player (on foot) body + visual. */
   playerBody: null as RapierRigidBody | null,
   playerObject: null as Object3D | null,
   vehicles: new Map<number, VehicleHandle>(),
   heli: null as HeliHandle | null,
+  bikes: new Map<number, BikeHandle>(),
   npcs: new Map<number, NpcCarState>(),
   /** What the camera follows and where it is (world space). */
   focus: new Vector3(),
@@ -53,6 +68,13 @@ export const runtime = {
   playerSpeed: 0,
   /** The player is swimming (on foot in water). */
   swimming: false,
+  /** Registered by the pedestrians so the player's punches and kicks can aim at and hit people. */
+  melee: null as null | {
+    /** Nearest standing person within `range` m ahead of (x, z) facing (fx, fz). */
+    target(x: number, z: number, fx: number, fz: number, range: number): { x: number; z: number } | null;
+    /** A blow from (x, z) towards (fx, fz) reaching `reach` m; returns how many people it hit. */
+    hit(x: number, z: number, fx: number, fz: number, reach: number, kind: 'punch' | 'kick', clip: string): number;
+  },
   /** Which way the player (and camera) faces at the start: towards the chosen place. */
   startYaw: 0,
   /** Streams map tiles around the player (tile source only). */

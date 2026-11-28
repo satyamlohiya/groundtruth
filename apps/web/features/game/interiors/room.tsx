@@ -5,7 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import { hash01 } from '@groundtruth/osm';
-import { animateWalk, Person, type PersonParts } from '../entities/models';
+import { animatePerson, Person, type PersonParts } from '../entities/models';
 
 /** Room kinds; every named place maps to one. */
 export type RoomKind = 'cafe' | 'restaurant' | 'bar' | 'shop' | 'grocery' | 'bank' | 'pharmacy' | 'hotel';
@@ -254,8 +254,8 @@ function signTexture(name: string, kind: RoomKind) {
 
 function StaffMember({ s, seed }: { s: Staff; seed: string }) {
   const parts = useMemo<PersonParts>(() => ({ root: null, legL: null, legR: null, armL: null, armR: null }), []);
-  // Standing pose (arms down) once the rigged model has loaded.
-  useFrame(() => animateWalk(parts, 0, 0));
+  // Standing idle (motion capture once the rigged model has loaded).
+  useFrame((_, dt) => animatePerson(parts, Math.min(dt, 0.1), { speed: 0, grounded: true, vy: 0 }, 0));
   return (
     <group position={s.p} rotation-y={s.ry}>
       <Person parts={parts} shirt={seed} pants="#222831" skin="#c8a07c" />

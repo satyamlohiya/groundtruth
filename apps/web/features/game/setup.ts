@@ -1,5 +1,7 @@
 import {
+  area,
   BuildingIndex,
+  centroid,
   closestOnSegment,
   mainNetwork,
   pointInRing,
@@ -10,7 +12,7 @@ import {
 } from '@groundtruth/osm';
 import { CAR, CAR_COLORS, CAR_MODELS } from './entities/models';
 import { inZone, type HideZone } from './scene/landmarks';
-import type { VehicleSpawn } from './store';
+import type { BikeSpawn, VehicleSpawn } from './store';
 
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
 
@@ -54,7 +56,13 @@ function parkingSpot(
 export function setupWorld(
   world: World,
   landmarks: HideZone[] = [],
-): { player: Vec2; facing: number; vehicles: Omit<VehicleSpawn, 'id'>[]; heliPad: Vec2 | null } {
+): {
+  player: Vec2;
+  facing: number;
+  vehicles: Omit<VehicleSpawn, 'id'>[];
+  heliPad: Vec2 | null;
+  bike: Omit<BikeSpawn, 'id'> | undefined;
+} {
   const side = world.place.drivingSide === 'left' ? -1 : 1;
   const index = new BuildingIndex(world.buildings);
   const edges = mainNetwork(world.graph).filter((e) => e.length > 20);
@@ -92,7 +100,7 @@ export function setupWorld(
 
   // A car right beside the player, wherever that is (plazas and parks included)...
   const vehicles: Omit<VehicleSpawn, 'id'>[] = [];
-  const beside = carSpotNear(player, index, avoid);
+  const beside = carSpotNear(player, index, avoid, world.trees);
   if (beside) vehicles.push({ ...beside, color: '#c0392b', model: 'sport' });
 
   // ...and more parked along the roads around.
@@ -121,7 +129,7 @@ export function setupWorld(
   }
   // Off any drivable road (traffic would drive into it).
   const roads = world.roads.filter(
-    (r) => r.drivable && r.points.some((q) => Math.hypot(q[0] - player[0], q[1] - player[1]) < 250),
+    (r) => r.drivable && r.points.some((q) => Math.hypot(q[0] - player[0], q[1] - player[1]) < 1000),
   );
   const onRoad = (q: Vec2) =>
     roads.some((r) =>
@@ -131,33 +139,77 @@ export function setupWorld(
     );
   // The pad is 16 m across: keep its edge, not just its centre, off the landmark.
   const padClear = landmarks.map((z) => ({ ...z, r: z.r + 12 }));
-  const heliPad = heliPadNear(
+  const heliPad = heliPadFor(
+    world,
     player,
     index,
     (q) => avoid(q) || onRoad(q) || inZone(q, padClear),
     vehicles,
   );
-  return { player, facing, vehicles, heliPad };
+  // A motorbike parked a few metres away too (not on top of the car).
+  const bikeAt = carSpotNear(player, index, (q) => avoid(q) || vehicles.some((v) => Math.hypot(v.p[0] - q[0], v.p[1] - q[1]) < 4), world.trees);
+  const bike = bikeAt ? { p: bikeAt.p, heading: bikeAt.heading, model: 'motorbike' as const } : undefined;
+  return { player, facing, vehicles, heliPad, bike };
 }
 
 /**
- * An open spot 12–150 m from the player for the helicopter: a 16 m clear square (rotor 11 m wide)
- * away from water, roads and parked cars, nearest first.
+ * Where the helicopter waits: a real helipad / heliport from the map (nearest one at ground level),
+ * otherwise a clear spot in a big open square, park or car park 250–900 m away (off its centre,
+ * where fountains and statues stand), never next to the player. Null if there's nowhere with a 16 m clear square (rotor 11 m wide).
  */
-function heliPadNear(
+function heliPadFor(
+  world: World,
   p: Vec2,
   index: BuildingIndex,
   blocked: (q: Vec2) => boolean,
   cars: { p: Vec2 }[],
 ): Vec2 | null {
-  for (let r = 12; r <= 150; r += 4) {
-    const steps = Math.max(16, Math.round(r / 3));
-    for (let k = 0; k < steps; k++) {
-      const a = (k / steps) * Math.PI * 2;
-      const q: Vec2 = [p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r];
-      if (index.boxBlocked(q, 0, 8, 8, 0) || blocked(q)) continue;
-      if (cars.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 10)) continue;
-      return q;
+  const dist = (q: Vec2) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const carClear = (q: Vec2) => !cars.some((c) => Math.hypot(c.p[0] - q[0], c.p[1] - q[1]) < 10);
+  // Real ones first. Rooftop pads (inside a building footprint) are skipped: we land on the ground.
+  const real = (world.helipads ?? [])
+    .filter((q) => dist(q) < world.radius * 1.5 && !index.contains(q))
+    .sort((a, b) => dist(a) - dist(b));
+  for (const q of real) {
+    // Nudge to the nearest clear spot within a few metres (map points are approximate).
+    for (let r = 0; r <= 12; r += 3) {
+      for (let k = 0; k < (r === 0 ? 1 : 8); k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const c: Vec2 = [q[0] + Math.cos(a) * r, q[1] + Math.sin(a) * r];
+        if (!index.boxBlocked(c, 0, 7, 7, 0) && carClear(c)) return c;
+      }
+    }
+  }
+  // Otherwise an open space some way off: biggest first.
+  const open = world.areas
+    .filter((a) => a.kind === 'plaza' || a.kind === 'park' || a.kind === 'parking' || a.kind === 'pitch' || a.kind === 'grass')
+    .map((a) => ({ a, size: area(a.outer), c: centroid(a.outer) }))
+    .filter(({ a, size, c }) => size > 900 && dist(c) > 250 && dist(c) < 900 && pointInRing(c, a.outer))
+    .sort((x, y) => y.size - x.size);
+  // Monuments / statues from the map, and the centres of squares and parks (where the game puts a
+  // fountain or statue): keep the pad well away from all of them.
+  const monuments: Vec2[] = [
+    ...(world.features ?? []).filter((f) => f.cls === 'monument' || f.cls === 'artwork').map((f) => f.p),
+    ...open.map((o) => o.c),
+  ];
+  for (const { a, c } of open) {
+    const inside = (q: Vec2) => pointInRing(q, a.outer) && !a.holes.some((h) => pointInRing(q, h));
+    for (const r of [16, 20, 24, 30, 36]) {
+      for (let k = 0; k < 12; k++) {
+        const t = (k / 12) * Math.PI * 2;
+        const q: Vec2 = [c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r];
+        const corners: Vec2[] = [
+          [q[0] - 8, q[1] - 8],
+          [q[0] + 8, q[1] - 8],
+          [q[0] + 8, q[1] + 8],
+          [q[0] - 8, q[1] + 8],
+        ];
+        if (!corners.every(inside)) continue;
+        if (index.boxBlocked(q, 0, 8, 8, 0) || blocked(q) || !carClear(q)) continue;
+        if (monuments.some((m) => Math.hypot(m[0] - q[0], m[1] - q[1]) < 14)) continue;
+        if (world.trees.some((t) => Math.abs(t[0] - q[0]) < 9 && Math.abs(t[1] - q[1]) < 9)) continue;
+        return q;
+      }
     }
   }
   return null;
@@ -177,21 +229,43 @@ function clearSpotNear(p: Vec2, ok: (q: Vec2) => boolean): Vec2 {
   return p;
 }
 
-/** Somewhere 3–15 m from the player where a car fits, facing any open direction. */
+/**
+ * Somewhere 3–15 m from the player where a car fits, facing open ground: the heading with the
+ * longest clear run ahead (no building, tree, water or landmark), so W always drives off instead of
+ * pushing the nose into a wall. Nearest spot with 20 m clear wins; otherwise the best run found.
+ */
 function carSpotNear(
   p: Vec2,
   index: BuildingIndex,
   avoid: (q: Vec2) => boolean,
+  trees: Vec2[],
 ): { p: Vec2; heading: number } | undefined {
+  const nearTrees = trees.filter((t) => Math.hypot(t[0] - p[0], t[1] - p[1]) < 60);
+  const treeHit = (q: Vec2, r: number) => nearTrees.some((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) < r);
+  const fits = (q: Vec2, heading: number) =>
+    !index.boxBlocked(q, heading, CAR.halfLength, CAR.halfWidth, 0.6) && !avoid(q) && !treeHit(q, CAR.halfLength + 0.6);
+  /** Metres of open ground in front of a car at q facing `heading` (up to 24). */
+  const run = (q: Vec2, heading: number) => {
+    const fx = Math.cos(heading);
+    const fz = -Math.sin(heading);
+    for (let d = 1; d <= 24; d += 1) {
+      const c: Vec2 = [q[0] + fx * (CAR.halfLength + d), q[1] + fz * (CAR.halfLength + d)];
+      if (index.boxBlocked(c, heading, 0.6, CAR.halfWidth, 0.4) || avoid(c) || treeHit(c, CAR.halfWidth + 0.5)) return d - 1;
+    }
+    return 24;
+  };
+  let best: { p: Vec2; heading: number; run: number } | undefined;
   for (let r = 3.5; r <= 15; r += 1.5) {
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
       const q: Vec2 = [p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r];
-      for (const heading of [a + Math.PI / 2, a]) {
-        if (!index.boxBlocked(q, heading, CAR.halfLength, CAR.halfWidth, 0.6) && !avoid(q))
-          return { p: q, heading };
+      for (const heading of [a + Math.PI / 2, a - Math.PI / 2, a, a + Math.PI]) {
+        if (!fits(q, heading)) continue;
+        const ahead = run(q, heading);
+        if (ahead >= 20) return { p: q, heading };
+        if (!best || ahead > best.run) best = { p: q, heading, run: ahead };
       }
     }
   }
-  return undefined;
+  return best && { p: best.p, heading: best.heading };
 }

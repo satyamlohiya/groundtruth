@@ -438,6 +438,32 @@ function readPois(vt: VectorTile, tile: TileId, proj: Projection, n: number): Po
   return out;
 }
 
+/** Helipads and heliports from the aeroway layer (polygons or points), as centre points inside the tile. */
+function readHelipads(vt: VectorTile, tile: TileId, proj: Projection, n: number): Vec2[] {
+  const layer = vt.layers.aeroway;
+  if (!layer) return [];
+  const out: Vec2[] = [];
+  const e = layer.extent;
+  for (let i = 0; i < layer.length; i++) {
+    const f = layer.feature(i);
+    const cls = String(f.properties.class ?? '');
+    if (cls !== 'helipad' && cls !== 'heliport') continue;
+    const ring = f.loadGeometry()[0];
+    if (!ring?.length) continue;
+    let x = 0;
+    let y = 0;
+    for (const pt of ring) {
+      x += pt.x;
+      y += pt.y;
+    }
+    x /= ring.length;
+    y /= ring.length;
+    if (x < 0 || y < 0 || x >= e || y >= e) continue;
+    out.push(proj.toLocal(tileYToLat(tile.y + y / e, n), tileXToLon(tile.x + x / e, n)));
+  }
+  return out;
+}
+
 /** Decode one z14 vector tile into a chunk (features clipped exactly to the tile). */
 export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chunk {
   const n = 2 ** Z;
@@ -448,6 +474,7 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   const vt = new VectorTile(new PbfReader(new Uint8Array(buf)));
   chunk.pois = readPois(vt, tile, proj, n);
   chunk.features = readFeatures(vt, tile, proj, n);
+  chunk.helipads = readHelipads(vt, tile, proj, n);
   for (const layerName of ['building', 'transportation', 'transportation_name', 'water', 'park', 'landcover', 'landuse']) {
     const layer = vt.layers[layerName];
     if (!layer) continue;
@@ -608,6 +635,7 @@ export function composeWorld(chunks: Chunk[], center: LatLon, radius: number, pl
     streets: chunks.flatMap((c) => c.streets),
     pois: chunks.flatMap((c) => c.pois ?? []),
     features: chunks.flatMap((c) => c.features ?? []),
+    helipads: chunks.flatMap((c) => c.helipads ?? []),
     street: chunks.flatMap((c) => c.street ?? []),
     streetCoverage: chunks.flatMap((c) => c.streetCoverage ?? []),
     graph: buildGraph(roads),

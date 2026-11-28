@@ -6,6 +6,8 @@ import {
   ArrowBigUp,
   CarFront,
   DoorOpen,
+  Footprints,
+  HandFist,
   LogOut,
   Megaphone,
   RotateCcw,
@@ -200,10 +202,16 @@ export function TouchControls({ prompt }: { prompt: string | null }) {
                 <TouchButton icon={ArrowBigUp} label="Up" hold="Space" />
                 <TouchButton icon={ArrowBigDown} label="Down" hold="ShiftLeft" />
               </>
-            ) : mode === 'car' ? (
+            ) : mode === 'car' || mode === 'bike' ? (
               <TouchButton icon={Square} label="Brake" hold="Space" big />
             ) : (
-              <TouchButton icon={ArrowBigUp} label="Jump" hold="Space" big />
+              <>
+                <div className="flex gap-3 short:gap-2">
+                  <TouchButton icon={HandFist} label="Punch" onTap={() => tapKey('KeyZ')} />
+                  <TouchButton icon={Footprints} label="Kick" onTap={() => tapKey('KeyX')} />
+                </div>
+                <TouchButton icon={ArrowBigUp} label="Jump" hold="Space" big />
+              </>
             )}
           </div>
         </div>

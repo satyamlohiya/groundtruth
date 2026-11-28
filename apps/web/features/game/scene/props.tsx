@@ -26,15 +26,15 @@ import {
   type Material,
   type PointLight,
 } from 'three';
-import type { Vec2, World } from '@groundtruth/osm';
+import { hash01, type Vec2, type World } from '@groundtruth/osm';
 import { buildSignals, lightAt, setSignals, signalClock } from '../signals';
 import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
 import { layoutProps, type Placement, type SignPlacement } from './props/layout';
 import { drawSignFace, faceSize, silhouette } from './props/sign-faces';
 import { groundY } from '../terrain';
-import { usePropModels, type PropKind, type PropModel } from './prop-models';
-import { applyKnock, falling, isKnocked, knock, knockState, KNOCK, type KnockKind } from './props/knock';
+import { BIN_KINDS, usePropModels, type PropKind, type PropModel } from './prop-models';
+import { applyKnock, falling, isKnocked, isTaken, knock, knockState, KNOCK, parked, type KnockKind } from './props/knock';
 import { PROP_GROUPS } from '../groups';
 import { CAR } from '../entities/models';
 import { damageCar } from '../wanted';
@@ -288,7 +288,7 @@ function PartInstances({ part, items, from, to }: { part: Part; items: Placement
     for (let i = 0; i < items.length; i++) {
       const p = items[i]!.p;
       const d2 = (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2;
-      if (d2 >= lo2 && d2 < hi2) mesh.setMatrixAt(k++, isKnocked(items[i]!) ? propMatrix(items[i]!, part, m4) : matrices[i]!);
+      if (d2 >= lo2 && d2 < hi2 && !isTaken(items[i]!)) mesh.setMatrixAt(k++, isKnocked(items[i]!) ? propMatrix(items[i]!, part, m4) : matrices[i]!);
     }
     mesh.count = k;
     mesh.instanceMatrix.needsUpdate = true;
@@ -323,6 +323,8 @@ export function StreetProps({ world }: { world: World }) {
       lamp: lampModel ? [...modelParts(lampModel, LAMP), { geometry: lensGeo, material: lampHead, at: [head.x, head.y - 0.02, 0] as [number, number, number] }] : LAMP,
       bench: modelParts(get('bench'), BENCH),
       bin: modelParts(get('bin'), BIN),
+      // Every bin design that loaded (the procedural one if none did).
+      bins: BIN_KINDS.filter((k) => get(k)).map((k) => modelParts(get(k), BIN)),
       hydrant: modelParts(get('hydrant'), HYDRANT),
       shelter: modelParts(get('shelter'), SHELTER),
       bicycle: modelParts(get('bicycle'), []),
@@ -334,6 +336,13 @@ export function StreetProps({ world }: { world: World }) {
       shelterHalf: get('shelter') ? { x: get('shelter')!.size.x * 0.45, y: get('shelter')!.size.y / 2, z: get('shelter')!.size.z * 0.48 } : { x: 0.75, y: 1.3, z: 1.75 },
     };
   }, [models]);
+  // One bin design per ~150 m neighbourhood: a street keeps one style, the city has several.
+  const binsByDesign = useMemo(() => {
+    const n = Math.max(1, sets.bins.length);
+    const out: Placement[][] = Array.from({ length: n }, () => []);
+    for (const b of layout.bins) out[Math.floor(hash01(Math.floor(b.p[0] / 150) * 7919 + Math.floor(b.p[1] / 150), 41) * n) % n]!.push(b);
+    return out;
+  }, [layout, sets]);
   // Bumped when something is knocked over, so its collider goes too.
   const [knockVersion, setKnockVersion] = useState(0);
   const propColliders = useMemo(() => {
@@ -383,8 +392,8 @@ export function StreetProps({ world }: { world: World }) {
   const monumentColliders = useMemo(
     () =>
       mergedColliders([
-        ...layout.statues.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.7, h: 2.8 })),
-        ...layout.fountains.map((l) => ({ x: l.p[0], z: l.p[1], r: 2.8, h: 0.9 })),
+        ...layout.statues.map((l) => ({ x: l.p[0], z: l.p[1], r: 0.7, h: 4.2 })),
+        ...layout.fountains.map((l) => ({ x: l.p[0], z: l.p[1], r: 2.4, h: 1.0 })),
       ]),
     [layout],
   );
@@ -404,6 +413,10 @@ export function StreetProps({ world }: { world: World }) {
   );
   const lampGeo = useMemo(() => new SphereGeometry(0.1, 8, 6), []);
 
+  useEffect(() => {
+    parked.motorbikes = layout.motorbikes;
+    parked.scooters = layout.scooters;
+  }, [layout]);
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') Object.assign((window as unknown as { __game: object }).__game, { props: layout, knocks: knockState });
   }, [layout]);
@@ -489,7 +502,34 @@ export function StreetProps({ world }: { world: World }) {
         }
       }
     }
-    if (knockState.version !== before) setKnockVersion(knockState.version);
+    // Bikes knock them over too (smaller footprint; the bike loses a little speed via the crash check).
+    for (const bike of runtime.bikes.values()) {
+      const sp = Math.abs(bike.speed);
+      if (sp < 1.2) continue;
+      const t = bike.body.translation();
+      const vx = Math.cos(bike.yaw) * bike.speed;
+      const vz = -Math.sin(bike.yaw) * bike.speed;
+      const cx = Math.floor(t.x / 8);
+      const cz = Math.floor(t.z / 8);
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        for (let gz = cz - 1; gz <= cz + 1; gz++) {
+          for (const { pl, kind } of breakables.get(`${gx},${gz}`) ?? []) {
+            const k = KNOCK[kind];
+            const dx = pl.p[0] - t.x;
+            const dz = pl.p[1] - t.z;
+            // Bike-local: along = forward, across = sideways.
+            const along = dx * Math.cos(bike.yaw) - dz * Math.sin(bike.yaw);
+            const across = dx * Math.sin(bike.yaw) + dz * Math.cos(bike.yaw);
+            if (Math.abs(along) > 1 + k.r || Math.abs(across) > 0.35 + k.r || isKnocked(pl)) continue;
+            knock(pl, k.tall, vx, vz);
+            const s = useGame.getState();
+            if (s.mode === 'bike' && s.bikeId === bike.id) gameAudio.thump(k.thump);
+          }
+        }
+      }
+    }
+    // (Also catches a parked bike ridden away, which bumps the version outside this loop.)
+    if (knockState.version !== before || knockState.version !== knockVersion) setKnockVersion(knockState.version);
 
     lastPick.current += dt;
     if (lastPick.current > 0.3) {
@@ -517,7 +557,11 @@ export function StreetProps({ world }: { world: World }) {
       <LodPropSet key={`lamp-${sets.lamp.length}`} model={sets.lamp} simple={LAMP} items={layout.lamps} />
       <PropSet parts={SIGNAL} items={layout.signals} />
       <LodPropSet key={`bench-${sets.bench.length}`} model={sets.bench} simple={BENCH} items={layout.benches} />
-      <LodPropSet key={`bin-${sets.bin.length}`} model={sets.bin} simple={BIN} items={layout.bins} />
+      {sets.bins.length === 0 ? (
+        <LodPropSet model={BIN} simple={BIN} items={layout.bins} />
+      ) : (
+        sets.bins.map((model, i) => <LodPropSet key={`bin-${i}-${sets.bins.length}`} model={model} simple={BIN} items={binsByDesign[i] ?? []} />)
+      )}
       <LodPropSet key={`hydrant-${sets.hydrant.length}`} model={sets.hydrant} simple={HYDRANT} items={layout.hydrants} />
       <PropSet parts={BOLLARD} items={layout.bollards} />
       <LodPropSet key={`shelter-${sets.shelter.length}`} model={sets.shelter} simple={SHELTER} items={layout.shelters} />

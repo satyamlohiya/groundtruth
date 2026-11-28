@@ -22,7 +22,10 @@ function Character({ variant, spin }: { variant: string; spin: React.RefObject<{
       s.yaw += s.vel * dt;
     }
     if (turn.current) turn.current.rotation.y = s.yaw;
-    if (human) {
+    if (human?.anim) {
+      // The motion-captured breathing idle.
+      human.anim.update(Math.min(dt, 0.1), { speed: 0, grounded: true, vy: 0 });
+    } else if (human) {
       const t = clock.elapsedTime;
       poseHuman(human.rig, 0, 0);
       // Breathing: a slight bob of the hips.

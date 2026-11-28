@@ -9,7 +9,9 @@ import { trackedGltf } from '../load-progress';
  * public/models/props/<kind>.glb, real size in metres, origin at the foot, facing +x like the
  * procedural props (lamp arm along +x, bench / shelter backs on -x, two-wheelers' long side along x). Credits: public/models/CREDITS.md.
  */
-export const PROP_KINDS = ['lamp', 'bench', 'bin', 'hydrant', 'shelter', 'bicycle', 'scooter', 'motorbike', 'planter', 'statue', 'fountain'] as const;
+export const PROP_KINDS = ['lamp', 'bench', 'bin', 'bin-wood', 'bin-litter', 'bin-post', 'hydrant', 'shelter', 'bicycle', 'scooter', 'motorbike', 'planter', 'statue', 'fountain'] as const;
+/** Litter-bin designs, mixed per neighbourhood. */
+export const BIN_KINDS = ['bin', 'bin-wood', 'bin-litter', 'bin-post'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
 
 export interface PropModel {

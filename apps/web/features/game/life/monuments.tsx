@@ -16,11 +16,12 @@ import {
   MeshStandardMaterial,
   Quaternion,
   SphereGeometry,
-  TorusKnotGeometry,
   Vector2,
   Vector3,
   type BufferGeometry,
+  type Material,
 } from 'three';
+import { usePropModels } from '../scene/prop-models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { area, BuildingIndex, hash01, pointInRing, type Vec2, type World } from '@groundtruth/osm';
 import { mergedColliders } from '../scene/colliders';
@@ -34,7 +35,7 @@ import { useTerrainVersion } from './use-terrain';
  * middle of big plazas. A few instanced meshes in total, one merged collider.
  */
 
-type Kind = 'statue' | 'column' | 'obelisk' | 'artwork' | 'fountain';
+type Kind = 'statue' | 'column' | 'obelisk' | 'fountain';
 interface Item {
   p: Vec2;
   kind: Kind;
@@ -85,13 +86,6 @@ function obeliskGeo() {
   return mergeGeometries([new BoxGeometry(3, 2, 3).translate(0, 1, 0), shaft, tip])!;
 }
 
-function artworkGeo() {
-  return mergeGeometries([
-    new BoxGeometry(1.4, 0.5, 1.4).translate(0, 0.25, 0),
-    new TorusKnotGeometry(0.75, 0.18, 48, 8, 2, 3).translate(0, 1.6, 0),
-  ])!;
-}
-
 function basinGeo() {
   // Lathe profile: outer wall, rim, inner floor.
   const pts = [
@@ -116,20 +110,10 @@ function itemsFrom(world: World, zones: HideZone[]): Item[] {
   const index = new BuildingIndex(world.buildings);
   for (const f of world.features ?? []) {
     let kind: Kind | null = null;
-    if (f.cls === 'monument')
-      kind = /column/i.test(f.name)
-        ? 'column'
-        : /obelisk|needle|pillar/i.test(f.name)
-          ? 'obelisk'
-          : hash01(Math.round(f.p[0] * 7 + f.p[1] * 3), 4) < 0.5
-            ? 'statue'
-            : 'obelisk';
-    else if (f.cls === 'artwork')
-      kind =
-        /statue|bust|memorial|monument/i.test(f.name) ||
-        hash01(Math.round(f.p[0] * 5 + f.p[1] * 11), 5) < 0.6
-          ? 'statue'
-          : 'artwork';
+    // Only columns / obelisks the map names as such. Other monuments and public art are left out:
+    // a stand-in statue there looked fake.
+    if (f.cls === 'monument' || f.cls === 'artwork')
+      kind = /column/i.test(f.name) ? 'column' : /obelisk|needle|pillar/i.test(f.name) ? 'obelisk' : null;
     if (!kind) continue;
     // Monuments mapped as big buildings (e.g. the Eiffel Tower) are already there: skip those.
     if (index.contains(f.p)) continue;
@@ -169,7 +153,6 @@ function itemsFrom(world: World, zones: HideZone[]): Item[] {
 
 const STONE = new MeshStandardMaterial({ color: '#b8b2a6', roughness: 0.85 });
 const BRONZE = new MeshStandardMaterial({ color: '#4a5a45', roughness: 0.45, metalness: 0.75 });
-const ART = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.85 });
 const WATER = new MeshStandardMaterial({
   color: '#4f8fb8',
   roughness: 0.05,
@@ -190,7 +173,7 @@ const SPRAY = new MeshStandardMaterial({
 
 interface Layer {
   geo: BufferGeometry;
-  mat: MeshStandardMaterial;
+  mat: Material;
   kinds: Kind[];
   /** Local transform inside the item (e.g. figure on top of plinth). */
   y?: number;
@@ -202,27 +185,37 @@ export function Monuments({ world }: { world: World }) {
   const zones = useGame((s) => s.landmarkZones);
   const items = useMemo(() => itemsFrom(world, zones), [world, zones]);
   const tv = useTerrainVersion();
+  // Real photo-scanned statue / fountain (public/models/props) when loaded; the blocky procedural
+  // ones only as a fallback.
+  const models = usePropModels();
+  const statueModel = models?.statue;
+  const fountainModel = models?.fountain;
   const layers = useMemo<Layer[]>(
     () => [
-      { geo: plinthGeo(1.8, 1.1), mat: STONE, kinds: ['statue'] },
-      { geo: figureGeo(), mat: BRONZE, kinds: ['statue'], y: 1.8 },
+      ...(statueModel
+        ? statueModel.parts.map((p): Layer => ({ geo: p.geometry, mat: p.material, kinds: ['statue'] }))
+        : [
+            { geo: plinthGeo(1.8, 1.1), mat: STONE, kinds: ['statue'] } as Layer,
+            { geo: figureGeo(), mat: BRONZE, kinds: ['statue'], y: 1.8 } as Layer,
+          ]),
       { geo: columnGeo(), mat: STONE, kinds: ['column'] },
       { geo: obeliskGeo(), mat: STONE, kinds: ['obelisk'] },
-      {
-        geo: artworkGeo(),
-        mat: ART,
-        kinds: ['artwork'],
-        color: (it) => new Color().setHSL(it.seed, 0.25, 0.55),
-      },
-      { geo: basinGeo(), mat: STONE, kinds: ['fountain'] },
-      {
-        geo: new CylinderGeometry(2.95, 2.95, 0.05, 32).translate(0, 0.55, 0),
-        mat: WATER,
-        kinds: ['fountain'],
-      },
+      ...(fountainModel
+        ? fountainModel.parts.map((p): Layer => ({ geo: p.geometry, mat: p.material, kinds: ['fountain'] }))
+        : [
+            { geo: basinGeo(), mat: STONE, kinds: ['fountain'] } as Layer,
+            {
+              geo: new CylinderGeometry(2.95, 2.95, 0.05, 32).translate(0, 0.55, 0),
+              mat: WATER,
+              kinds: ['fountain'],
+            } as Layer,
+          ]),
     ],
-    [],
+    [statueModel, fountainModel],
   );
+  // Model fountains: radius of the basin, and where the water jet starts (top tier).
+  const fountainR = fountainModel ? Math.max(fountainModel.size.x, fountainModel.size.z) / 2 : 3.4;
+  const jetY = fountainModel ? fountainModel.size.y - 0.3 : 0;
   const sprayGeo = useMemo(() => {
     const g = new IcosahedronGeometry(1, 2);
     // Teardrop column of water: stretch up, narrow.
@@ -240,7 +233,7 @@ export function Monuments({ world }: { world: World }) {
         z: it.p[1],
         r:
           it.kind === 'fountain'
-            ? 3.4 * it.s
+            ? fountainR * it.s
             : it.kind === 'column'
               ? 2.6
               : it.kind === 'obelisk'
@@ -253,10 +246,12 @@ export function Monuments({ world }: { world: World }) {
               ? 15
               : it.kind === 'fountain'
                 ? 0.8
-                : 3.6,
+                : statueModel
+                  ? statueModel.size.y
+                  : 3.6,
       })),
     );
-  }, [items, tv]);
+  }, [items, tv, fountainR, statueModel]);
 
   // Spray pulses.
   useFrame(({ clock }) => {
@@ -266,10 +261,12 @@ export function Monuments({ world }: { world: World }) {
     const t = clock.elapsedTime;
     fountains.forEach((f, i) => {
       const k = 0.85 + 0.15 * Math.sin(t * 3 + f.seed * 10);
+      // Model fountain: a small jet out of the top tier (the spray geometry is centred 3.4 m up).
+      const small = jetY > 0 ? 0.35 : 1;
       mat.compose(
-        new Vector3(f.p[0], groundY(f.p[0], f.p[1]), f.p[1]),
+        new Vector3(f.p[0], groundY(f.p[0], f.p[1]) + (jetY > 0 ? (jetY - 3.4 * small + 0.3) * f.s : 0), f.p[1]),
         new Quaternion(),
-        new Vector3(f.s * k, f.s * (0.9 + 0.2 * Math.sin(t * 2.3 + i)), f.s * k),
+        new Vector3(f.s * k * small, f.s * (0.9 + 0.2 * Math.sin(t * 2.3 + i)) * small, f.s * k * small),
       );
       m.setMatrixAt(i, mat);
     });
@@ -281,7 +278,7 @@ export function Monuments({ world }: { world: World }) {
     <>
       {layers.map((l, i) => (
         <MonumentLayer
-          key={i}
+          key={`${i}-${layers.length}-${statueModel ? 1 : 0}${fountainModel ? 1 : 0}`}
           layer={l}
           items={items.filter((it) => l.kinds.includes(it.kind))}
           tv={tv}
@@ -296,7 +293,7 @@ export function Monuments({ world }: { world: World }) {
       )}
       {colliders && (
         <RigidBody type="fixed" colliders={false}>
-          <TrimeshCollider args={[colliders.vertices, colliders.indices]} />
+          <TrimeshCollider key={`${fountainR}-${statueModel ? 1 : 0}`} args={[colliders.vertices, colliders.indices]} />
         </RigidBody>
       )}
     </>
