@@ -14,8 +14,7 @@ import { HUMAN_HEIGHT, HumanAnimator, prepareHumanClips } from './human-anim';
  * driven by `HumanAnimator` (human-anim.ts). `poseHuman` is the procedural fallback for a model
  * without clips.
  */
-// ch07 / ch22 / ch31 left out until they're reconverted with working animation clips.
-export const HUMAN_VARIANTS = ['remy', 'ch21', 'ch42'] as const;
+export const HUMAN_VARIANTS = ['remy', 'ch07', 'ch21', 'ch22', 'ch31', 'ch42'] as const;
 export type HumanVariant = (typeof HUMAN_VARIANTS)[number];
 
 const HEIGHT = HUMAN_HEIGHT;

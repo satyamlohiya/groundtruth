@@ -1,0 +1,8 @@
+{
+  "name": "Lt. Williams Hall of Residence, IIEST Shibpur",
+  "osm": "way/517920633",
+  "commons": ["Williams Hall of Residence, IIEST, Shibpur"],
+  "levels": 7,
+  "floor_height": 3.5,
+  "roof": { "kind": "flat", "parapet": 0.9, "colour": "#9a9894" }
+}

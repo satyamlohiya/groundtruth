@@ -1,0 +1,19 @@
+[project]
+name = "photo-landmark"
+version = "0.1.0"
+description = "Turn freely licensed photos (Wikimedia Commons) + an OSM footprint into a textured landmark GLB."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  "onnxruntime>=1.18",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

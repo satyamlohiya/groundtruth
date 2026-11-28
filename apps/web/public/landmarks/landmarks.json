@@ -29,10 +29,22 @@
       "model": "eiffel-tower.glb",
       "hide": {
         "footprint": [
-          [48.8590739, 2.2944822],
-          [48.8582722, 2.2957283],
-          [48.8574468, 2.2945179],
-          [48.8582486, 2.2932718]
+          [
+            48.8590739,
+            2.2944822
+          ],
+          [
+            48.8582722,
+            2.2957283
+          ],
+          [
+            48.8574468,
+            2.2945179
+          ],
+          [
+            48.8582486,
+            2.2932718
+          ]
         ]
       },
       "collider": "mesh",
@@ -64,10 +76,22 @@
       "model": "taj-mahal.glb",
       "hide": {
         "footprint": [
-          [27.1755005, 78.0426397],
-          [27.1745192, 78.0426416],
-          [27.1745176, 78.0415401],
-          [27.1754988, 78.0415383]
+          [
+            27.1755005,
+            78.0426397
+          ],
+          [
+            27.1745192,
+            78.0426416
+          ],
+          [
+            27.1745176,
+            78.0415401
+          ],
+          [
+            27.1754988,
+            78.0415383
+          ]
         ]
       },
       "collider": "mesh",
@@ -101,10 +125,22 @@
       },
       "hide": {
         "footprint": [
-          [25.1982969, 55.2738785],
-          [25.1975348, 55.2750266],
-          [25.1963428, 55.2740732],
-          [25.197105, 55.272925]
+          [
+            25.1982969,
+            55.2738785
+          ],
+          [
+            25.1975348,
+            55.2750266
+          ],
+          [
+            25.1963428,
+            55.2740732
+          ],
+          [
+            25.197105,
+            55.272925
+          ]
         ]
       },
       "place": {
@@ -115,6 +151,63 @@
         "author": "SDC PERFORMANCE™️",
         "url": "https://sketchfab.com/3d-models/free-burj-khalifa-dubai-c1d6f5884c9c4a56b8d8f9c5555f1902",
         "license": "CC BY 4.0"
+      }
+    },
+    {
+      "id": "iiest-clock-tower",
+      "name": "Clock Tower, IIEST Shibpur",
+      "$comment": "Not in OSM: position from satellite imagery (north tip of Bidisha Lake, opposite the old cemetery), square to the lake's edge. Model: tools/models/landmarks/iiest_clock_tower.py.",
+      "lat": 22.5561,
+      "lon": 88.30573,
+      "height": 24.55,
+      "rotation": 11.5,
+      "model": "iiest-clock-tower.glb",
+      "hide": {
+        "radius": 7
+      },
+      "collider": "mesh",
+      "credit": {
+        "title": "Clock Tower, IIEST Shibpur (textured from photos by Biswarup Ganguly, Wikimedia Commons)",
+        "author": "Groundtruth (modelled from photos)",
+        "url": "https://commons.wikimedia.org/wiki/Category:Clock_Tower,_IIEST,_Shibpur",
+        "license": "CC BY 3.0"
+      }
+    },
+    {
+      "id": "iiest-williams-hall",
+      "name": "Lt. Williams Hall of Residence, IIEST Shibpur",
+      "$comment": "Built by tools/photo-landmark from 1 Wikimedia Commons photo(s); config tools/photo-landmark/buildings/iiest-williams-hall.json. Position: OSM way/517920633 (built in place, not fitted).",
+      "lat": 22.5546791,
+      "lon": 88.3028198,
+      "height": 24.5,
+      "rotation": 0,
+      "model": "iiest-williams-hall.glb",
+      "hide": {
+        "footprint": [
+          [
+            22.5547959,
+            88.3025636
+          ],
+          [
+            22.5545991,
+            88.3025636
+          ],
+          [
+            22.5545607,
+            88.3030738
+          ],
+          [
+            22.5547788,
+            88.3030765
+          ]
+        ]
+      },
+      "collider": "mesh",
+      "credit": {
+        "title": "Lt. Williams Hall of Residence, IIEST Shibpur (textured from photos by Biswarup Ganguly, Wikimedia Commons)",
+        "author": "Groundtruth photo-landmark",
+        "url": "https://commons.wikimedia.org/wiki/File:Entrance_-_Williams_Hall_of_Residence_-_Bengal_Engineering_and_Science_University_-_Sibpur_-_Howrah_2013-06-08_9542.JPG",
+        "license": "CC BY 3.0"
       }
     }
   ]

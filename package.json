@@ -15,6 +15,7 @@
     "textures": "node tools/textures/make.ts",
     "facades": "node tools/facades/make.ts",
     "landmarks": "node tools/landmarks/place.ts",
+    "landmark-from-photos": "uv run --project tools/photo-landmark python -m photo_landmark",
     "test:tools": "node --test tools/landmarks/",
     "models": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/models/convert.py -- assets/incoming apps/web/public/models"
   },
