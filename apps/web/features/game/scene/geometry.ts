@@ -1,6 +1,7 @@
 import earcut from 'earcut';
 import { BufferAttribute, BufferGeometry, Color } from 'three';
 import { hash01, offsetPolyline, roadSidewalk, type Area, type Building, type Road, type Vec2 } from '@groundtruth/osm';
+import { facadeUniforms } from './facades';
 
 /* ------------------------------------------------------------------ */
 /* Buildings                                                           */
@@ -302,6 +303,27 @@ class BuildingMesh {
 }
 
 /**
+ * A band standing out of the facade all round the building (cornice, string course, plinth):
+ * front face from y to y + h, pushed `out` m out, closed top and bottom. Drawn with the plain wall
+ * of the building's material (facade style blank), so it reads as stone / render, with real
+ * shadows under it.
+ */
+function band(m: BuildingMesh, ring: Vec2[], y: number, h: number, out: number, c: Color, seed: number, f2: [number, number, number, number]) {
+  const o = insetRing(ring, -out);
+  let u = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const j = (i + 1) % ring.length;
+    u += m.wall(o[i]!, o[j]!, y, y + h, u, c, 0, seed, f2);
+    const P = (p: Vec2, yy: number): [number, number, number] => [p[0], yy, p[1]];
+    // Underside (looks down: a dark shadow line from below) and top (looks up).
+    m.tri([P(ring[i]!, y), P(ring[j]!, y), P(o[j]!, y)], [0, -1, 0], c, 0, seed, f2, [1, 0]);
+    m.tri([P(ring[i]!, y), P(o[j]!, y), P(o[i]!, y)], [0, -1, 0], c, 0, seed, f2, [1, 0]);
+    m.tri([P(ring[i]!, y + h), P(ring[j]!, y + h), P(o[j]!, y + h)], [0, 1, 0], c, 0, seed, f2, [1, 0]);
+    m.tri([P(ring[i]!, y + h), P(o[j]!, y + h), P(o[i]!, y + h)], [0, 1, 0], c, 0, seed, f2, [1, 0]);
+  }
+}
+
+/**
  * One merged mesh for all buildings. Attributes: position, normal, color,
  * `facade` = (u along the wall in metres, height in metres, window density, seed) and
  * `facade2` = (style, wall top height, wall material, shopfront flag); see createBuildingMaterial.
@@ -310,6 +332,9 @@ class BuildingMesh {
  * `baseOf` gives each building's ground height (terrain): it sits on the lowest ground under its
  * footprint, so on slopes it cuts into the hill instead of floating.
  */
+/** Detail bands only on ordinary buildings (not tiny sheds or skyscrapers). */
+const H_OK = (b: Building) => b.height > 3.5 && b.height < 120;
+
 export function buildBuildings(
   buildings: Building[],
   baseOf?: (b: Building) => number,
@@ -347,6 +372,26 @@ export function buildBuildings(
       let u = 0;
       for (let i = 0; i < ring.length; i++) {
         u += m.wall(ring[i]!, ring[(i + 1) % ring.length]!, y0, ri === 0 ? top : y1, u, c, look.density, seed, f2);
+      }
+    }
+
+    // Facade depth (near cells only: this mesh is built for them): a stepped cornice at the roofline,
+    // a plinth at street level, string courses at the floor lines of procedural facades (photo
+    // facade kits have their own in the photo), a ledge over shopfronts.
+    if (look.style !== FACADE.curtain && y0 < 0.5 && H_OK(b) && b.outer.length <= 40) {
+      const plain: [number, number, number, number] = [FACADE.blank, top, look.swatch[1], 0];
+      const trim = c.clone().multiplyScalar(1.12);
+      const dark = c.clone().multiplyScalar(0.72);
+      if (roof.kind === 'flat' && y1 > 6) {
+        band(m, b.outer, top - 0.62, 0.26, 0.16, trim, seed, plain);
+        band(m, b.outer, top - 0.36, 0.36, 0.36, trim, seed, plain);
+      }
+      if (look.style !== FACADE.industrial) band(m, b.outer, 0, 0.55, 0.07, dark, seed, plain);
+      const kit = facadeUniforms.uFacReady.value > 0.5 && look.style >= FACADE.punched && look.style <= FACADE.ribbon && look.swatch[1] < WALL.metal && y1 > 7.5 && y1 < 45;
+      if (look.shop && y1 > 6) band(m, b.outer, 4.15, 0.18, 0.14, trim, seed, plain);
+      if (!kit && look.style === FACADE.punched && look.density > 0 && y1 > 7 && y1 < 60) {
+        const gf = look.shop ? 4.2 : 0;
+        for (let k = 1; gf + k * 3.2 < y1 - 1.3 && k < 16; k++) band(m, b.outer, gf + k * 3.2 - 0.07, 0.12, 0.06, trim, seed, plain);
       }
     }
 
