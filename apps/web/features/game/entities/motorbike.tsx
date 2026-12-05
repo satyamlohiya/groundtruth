@@ -10,6 +10,7 @@ import { CAR_GROUPS } from '../groups';
 import { runtime } from '../runtime';
 import { useGame, type BikeSpawn } from '../store';
 import { groundY } from '../terrain';
+import { staticGroundTop } from '../physics-ground';
 import { inWater } from '../water';
 import { damagePlayer, hooks } from '../wanted';
 import { usePropModels } from '../scene/prop-models';
@@ -178,10 +179,14 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
     let nz = t.z + m.z;
     let ny = t.y + m.y;
     // Never below the ground on land (the ground collider only blocks from above).
-    const floor = groundY(nx, nz) + BIKE_RIDE_Y - 0.25;
-    if (ny < floor && !inWater(g.world, nx, nz)) {
-      ny = floor + 0.25;
-      s.vy = 0;
+    const gy = groundY(nx, nz);
+    if (ny < gy + BIKE_RIDE_Y - 0.25 && !inWater(g.world, nx, nz)) {
+      // Compare with the real collider, not the smooth groundY guess (see staticGroundTop).
+      const top = staticGroundTop(w, rapier, nx, nz, gy, col);
+      if (top === undefined || ny - BIKE_RIDE_Y < top - 0.15) {
+        ny = (top ?? gy) + BIKE_RIDE_Y;
+        s.vy = 0;
+      }
     }
     if (!Number.isFinite(nx + ny + nz)) {
       nx = t.x;

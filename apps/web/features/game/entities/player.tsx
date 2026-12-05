@@ -23,6 +23,7 @@ import { animatePerson, Person, type PersonParts } from './models';
 import { WATER_DEPTH } from '../scene/drape';
 import { inWater } from '../water';
 import { groundY } from '../terrain';
+import { staticGroundTop } from '../physics-ground';
 import { HELI_RANGE } from './helicopter';
 import { BIKE_RANGE, MODEL_YAW } from './motorbike';
 import { parked, takeParked } from '../scene/props/knock';
@@ -467,8 +468,19 @@ export function Player({ spawn }: { spawn: Vec2 }) {
       const wet = swimming || inWater(useGame.getState().world, nx, nz);
       const floor = wet ? g - WATER_DEPTH - 0.5 + 0.9 : g + 0.88 - 0.4;
       if (ny < floor) {
-        ny = wet ? floor : g + 0.9;
-        vy.current = Math.max(vy.current, 0);
+        if (wet) {
+          ny = floor;
+          vy.current = Math.max(vy.current, 0);
+        } else {
+          // groundY is only a smooth guess (the collider is carved near water, triangulated on
+          // slopes): only push up if the real ground is above the feet, or there is none at all.
+          // Pushing to groundY otherwise loops fall / push up / fall (shaking, stuck mid-jump).
+          const top = staticGroundTop(w, rapier, nx, nz, g, col);
+          if (top === undefined || ny - 0.88 < top - 0.15) {
+            ny = (top ?? g) + 0.9;
+            vy.current = Math.max(vy.current, 0);
+          }
+        }
       }
     }
     b.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
