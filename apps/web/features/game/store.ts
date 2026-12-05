@@ -29,7 +29,7 @@ export interface BikeSpawn {
   variant?: string;
 }
 
-export type BikeModel = 'motorbike' | 'scooter';
+export type BikeModel = 'motorbike' | 'scooter' | 'bicycle';
 
 export interface Mission {
   target: Vec2;

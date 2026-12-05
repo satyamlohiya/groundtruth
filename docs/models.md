@@ -28,9 +28,11 @@ version (boxes and cylinders for props, leaf cards for trees, a simple body for 
 - **Street furniture**: each prop kind is drawn once per scene (instanced). The lamp gets a glowing
   lens under its head at night, and the point lights sit there too. Traffic lights stay procedural
   because their lamps change colour. Shelter colliders follow the model's size.
-- **Parked two-wheelers and planters**: rows of bicycles at the kerb, scooters / motorbikes parked
-  along it, flower urns on wide main-street sidewalks (`layout.ts`). Bikes are drawn within 80 m and
-  only when their model loaded (no procedural stand-in). Cars knock them over like other furniture.
+- **Parked two-wheelers and planters**: one or two bicycles here and there at the kerb, a few at OSM
+  bike racks / rental docks, scooters / motorbikes parked along the kerb, flower urns on wide
+  main-street sidewalks (`layout.ts`). Bikes are drawn within 80 m and only when their model loaded
+  (no procedural stand-in). Cars knock them over like other furniture. All of them are rideable (F):
+  the bicycle is a slow, silent kind in `entities/motorbike.tsx`.
 - **Statues and fountains**: one in the middle of each big enough plaza (≥ 300 m²) or park (≥ 2500 m²),
   if the spot is clear of roads, buildings and trees; fountains need ≥ 1500 m². They're solid for cars.
 - **Boats**: `life/boat-lanes.ts` rasterises all water into one grid, measures how far each cell is

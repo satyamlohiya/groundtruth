@@ -45,7 +45,7 @@ export const isTaken = (p: Placement) => taken.has(placeKey(p));
 export const isKnocked = (p: Placement) => knocks.has(placeKey(p)) || taken.has(placeKey(p));
 
 /** Parked motorbikes / scooters in the current layout, for "press F to ride". */
-export const parked = { motorbikes: [] as Placement[], scooters: [] as Placement[] };
+export const parked = { motorbikes: [] as Placement[], scooters: [] as Placement[], bicycles: [] as Placement[] };
 
 /** The player took this parked bike: hide it (it becomes a rideable bike entity). */
 export function takeParked(pl: Placement) {

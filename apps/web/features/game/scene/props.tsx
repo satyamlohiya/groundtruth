@@ -480,6 +480,7 @@ export function StreetProps({ world }: { world: World }) {
   useEffect(() => {
     parked.motorbikes = layout.motorbikes;
     parked.scooters = layout.scooters;
+    parked.bicycles = layout.bicycles;
   }, [layout]);
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') Object.assign((window as unknown as { __game: object }).__game, { props: layout, knocks: knockState });

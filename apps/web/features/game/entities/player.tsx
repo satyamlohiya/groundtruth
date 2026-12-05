@@ -25,7 +25,7 @@ import { inWater } from '../water';
 import { groundY } from '../terrain';
 import { staticGroundTop } from '../physics-ground';
 import { HELI_RANGE } from './helicopter';
-import { BIKE_RANGE, MODEL_YAW } from './motorbike';
+import { BIKE_RANGE, modelYaw } from './motorbike';
 import { parked, takeParked } from '../scene/props/knock';
 import type { Placement } from '../scene/props/layout';
 import type { BikeModel } from '../store';
@@ -41,7 +41,7 @@ export function nearestBike(
     const d = Math.hypot(t.x - p.x, t.z - p.z);
     if (d < BIKE_RANGE && (!best || d < best.dist)) best = { kind: 'bike', id, dist: d };
   }
-  for (const [model, list] of [['motorbike', parked.motorbikes], ['scooter', parked.scooters]] as const) {
+  for (const [model, list] of [['motorbike', parked.motorbikes], ['scooter', parked.scooters], ['bicycle', parked.bicycles]] as const) {
     for (const pl of list) {
       const d = Math.hypot(pl.p[0] - p.x, pl.p[1] - p.z);
       if (d < BIKE_RANGE && (!best || d < best.dist) && !isKnockedOrTaken(pl)) best = { kind: 'parked', pl, model, dist: d };
@@ -111,6 +111,8 @@ export function Player({ spawn }: { spawn: Vec2 }) {
   const phase = useRef(0);
   /** For the animation: on the ground, how fast the feet are actually moving, Shift held for. */
   const grounded = useRef(true);
+  /** Held up by something last step (ground, or a ledge/edge too steep to count as ground). */
+  const standing = useRef(true);
   const moveSpeed = useRef(0);
   const shiftFor = useRef(0);
   const spaceWas = useRef(false);
@@ -229,7 +231,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
           let id: number;
           if (bike.kind === 'parked') {
             takeParked(bike.pl);
-            id = s.addBike({ p: bike.pl.p, heading: bike.pl.yaw + MODEL_YAW, model: bike.model, variant: bikeVariant(bike.model, bike.pl.p, propModelsLoaded()) });
+            id = s.addBike({ p: bike.pl.p, heading: bike.pl.yaw + modelYaw(bike.model), model: bike.model, variant: bikeVariant(bike.model, bike.pl.p, propModelsLoaded()) });
           } else {
             id = bike.id;
             runtime.bikes.get(id)?.pickUp();
@@ -416,7 +418,7 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     moveSpeed.current = len > 0 ? sp : 0;
     runtime.playerFacing = facing.current;
     runtime.playerSpeed = len > 0 ? sp : 0;
-    const onGround = c.computedGrounded();
+    const onGround = standing.current;
     const space = keys.has('Space') && !!input;
     if (swimming) {
       // Float with the head just above the water.
@@ -443,8 +445,18 @@ export function Player({ spawn }: { spawn: Vec2 }) {
     };
     // Sensors (e.g. interior doorways that stop the camera) never block walking.
     c.computeColliderMovement(col, desired, rapier.QueryFilterFlags.EXCLUDE_SENSORS);
-    grounded.current = swimming || c.computedGrounded();
     const m = c.computedMovement();
+    // Falling but blocked (on an edge or a ledge steeper than the climb angle, where the controller
+    // doesn't report grounded): count it as standing. Otherwise the fall speed kept growing, the
+    // fall animation never ended and jumping stopped working until you walked off.
+    const blockedDown = desired.y < -0.002 && m.y > desired.y * 0.5;
+    const blockedUp = desired.y > 0.002 && m.y < desired.y * 0.5;
+    if (!swimming) {
+      if (blockedDown) vy.current = Math.max(vy.current, -1);
+      if (blockedUp) vy.current = Math.min(vy.current, 0);
+    }
+    standing.current = c.computedGrounded() || blockedDown;
+    grounded.current = swimming || standing.current;
     const t = b.translation();
     let nx = t.x + m.x;
     let nz = t.z + m.z;

@@ -44,14 +44,18 @@ interface Spec {
 const SPECS: Record<BikeSpawn['model'], Spec> = {
   motorbike: { max: 36, accel: 9.5, brake: 16, seat: 0.82, seatX: -0.2 },
   scooter: { max: 19, accel: 5.5, brake: 12, seat: 0.78, seatX: -0.15 },
+  // ~30 km/h flat out, pedalling.
+  bicycle: { max: 8.5, accel: 3.2, brake: 9, seat: 0.9, seatX: -0.3 },
 };
 const REVERSE = 3;
 const GRAVITY = 20;
 /** Hitting something faster than this (m/s) throws the rider off. */
 /** Hitting something faster than this (m/s, ~65 km/h) throws you off. */
 const CRASH_SPEED = 18;
-/** The prop models' front is at -x: turn them round so it's at +x (the game's forward). */
+/** The motorbike / scooter models' front is at -x: turn them round so it's at +x (the game's forward). */
 export const MODEL_YAW = Math.PI;
+/** Model turn per kind: the bicycle model already faces +x. */
+export const modelYaw = (kind: BikeSpawn['model']) => (kind === 'bicycle' ? 0 : MODEL_YAW);
 
 const up = new Vector3(0, 1, 0);
 const q = new Quaternion();
@@ -70,6 +74,8 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
   const riding = useGame((s) => s.mode === 'bike' && s.bikeId === spawn.id);
   const character = useGame((s) => s.character);
   const parts = useMemo<PersonParts>(() => ({ root: null, legL: null, legR: null, armL: null, armR: null }), []);
+  /** Placed on the real ground yet (the spawn height is only groundY's smooth guess). */
+  const settled = useRef(false);
   const st = useRef({ yaw: spawn.heading, speed: 0, steer: 0, lean: 0, pitch: 0, vy: 0, fallen: false });
 
   useEffect(() => {
@@ -104,6 +110,7 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
       get fallen() {
         return s.fallen;
       },
+      pedal: spawn.model === 'bicycle',
       pickUp() {
         s.fallen = false;
         s.lean = 0;
@@ -134,6 +141,18 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
     const g = useGame.getState();
     const on = g.mode === 'bike' && g.bikeId === spawn.id && !g.paused && !s.fallen;
     const t = b.translation();
+    if (!settled.current) {
+      // Start resting on the actual collider: spawned into it, the controller popped the bike up
+      // (a jump as you got on); spawned above it, it dropped.
+      settled.current = true;
+      const top = staticGroundTop(w, rapier, t.x, t.z, groundY(t.x, t.z), col);
+      if (top !== undefined && Math.abs(top + BIKE_RIDE_Y - t.y) < 1.5) {
+        const p = { x: t.x, y: top + BIKE_RIDE_Y, z: t.z };
+        b.setTranslation(p, true);
+        b.setNextKinematicTranslation(p);
+        return;
+      }
+    }
 
     // Input.
     const throttle = on ? axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']) : 0;
@@ -163,7 +182,25 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
     const want = { x: fx * s.speed * dt, y: s.vy * dt, z: fz * s.speed * dt };
     c.computeColliderMovement(col, want, rapier.QueryFilterFlags.EXCLUDE_SENSORS, CAR_GROUPS);
     const m = c.computedMovement();
-    if (c.computedGrounded()) s.vy = Math.max(s.vy, -1);
+    // Riding up onto a car or a train (a traffic car shunting into you, or the box's edge climbing
+    // its bodywork) made the bike look like it was flying: slide off anything that moves.
+    let onMover = false;
+    for (let i = 0; i < c.numComputedCollisions(); i++) {
+      const hit = c.computedCollision(i);
+      const other = hit?.collider?.parent();
+      if (!hit || !other || other.isFixed() || hit.normal1.y < 0.5) continue;
+      onMover = true;
+      const o = other.translation();
+      const dx = t.x - o.x;
+      const dz = t.z - o.z;
+      const l = Math.hypot(dx, dz) || 1;
+      m.x += (dx / l) * 0.12;
+      m.z += (dz / l) * 0.12;
+    }
+    if (onMover) m.y = Math.min(m.y, 0);
+    // Grounded, or falling but held up (an edge the controller doesn't call ground): stop the fall
+    // speed growing.
+    else if (c.computedGrounded() || (want.y < -0.002 && m.y > want.y * 0.5)) s.vy = Math.max(s.vy, -1);
     // Blocked: lose the speed; a hard hit throws the rider off.
     const planned = Math.hypot(want.x, want.z);
     const moved = Math.hypot(m.x, m.z);
@@ -227,7 +264,7 @@ export function Motorbike({ spawn }: { spawn: BikeSpawn }) {
         {/* Lean pivots on the tyres' contact line; the wheelie pivots on the back wheel. */}
         <group ref={tilt}>
           {model ? (
-            <group rotation-y={MODEL_YAW}>
+            <group rotation-y={modelYaw(spawn.model)}>
               {model.parts.map((p, i) => (
                 <mesh key={i} geometry={p.geometry} material={p.material} castShadow receiveShadow />
               ))}

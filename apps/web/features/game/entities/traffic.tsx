@@ -22,6 +22,10 @@ interface Npc extends NpcCarState {
   stuck: number;
   /** Just respawned somewhere else: jump the physics body there (no velocity), don't move it. */
   teleport: boolean;
+  /** Its edge is from an older graph (streaming found no match): drive to its end, then stop. */
+  stale: boolean;
+  /** Stopped at the end of the road (dead end, edge of the network): leave once out of sight. */
+  deadEnd: boolean;
 }
 
 const SPAWN_MIN = 40;
@@ -31,6 +35,20 @@ const DESPAWN = 320;
 const NPC_Y = CAR.wheelRadius + CAR.suspensionRest * 0.6 - CAR.wheelY;
 const q = new Quaternion();
 const e = new Euler();
+
+/**
+ * Out of the player's sight: far away, or behind the camera. Cars only vanish / appear there, so
+ * you never see one pop out of existence on the road in front of you.
+ */
+function unseen(x: number, z: number, focus: Vector3): boolean {
+  const dx = x - focus.x;
+  const dz = z - focus.z;
+  const d = Math.hypot(dx, dz);
+  if (d > 160) return true;
+  // Camera forward = (cos yaw, -sin yaw).
+  const ahead = dx * Math.cos(runtime.cameraYaw) - dz * Math.sin(runtime.cameraYaw);
+  return d > 25 && ahead < -8;
+}
 
 function pick<T>(xs: T[]): T {
   return xs[Math.floor(Math.random() * xs.length)]!;
@@ -58,6 +76,8 @@ export function Traffic({ world }: { world: World }) {
         model: pick(CAR_MODELS) as CarModel,
         stuck: 0,
         teleport: true,
+        stale: false,
+        deadEnd: false,
       })),
     [count],
   );
@@ -95,7 +115,10 @@ export function Traffic({ world }: { world: World }) {
         n.edge = hit.edge;
         n.along = hit.along;
         n.lane = laneOffset(hit.edge);
-      } else n.edge = null;
+        n.stale = false;
+      } else if (unseen(n.p.x, n.p.z, runtime.focus)) n.edge = null;
+      // In view: keep driving its old edge (it vanished mid-road before), then stop at its end.
+      else n.stale = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph, npcs]);
@@ -111,6 +134,10 @@ export function Traffic({ world }: { world: World }) {
       const s = sampleAt(ed.points, along);
       const d = Math.hypot(s.p[0] - focus.x, s.p[1] - focus.z);
       if (d < SPAWN_MIN || d > SPAWN_MAX) continue;
+      // Appear out of sight (fall back to anywhere if there's no such spot).
+      const x = s.p[0] - s.dir[1] * laneOffset(ed);
+      const z = s.p[1] + s.dir[0] * laneOffset(ed);
+      if (attempt < 30 && !unseen(x, z, focus)) continue;
       // Not on top of another car.
       if (npcs.some((o) => o !== n && o.edge && o.p.distanceTo(new Vector3(s.p[0], 0, s.p[1])) < 10)) continue;
       n.edge = ed;
@@ -122,6 +149,8 @@ export function Traffic({ world }: { world: World }) {
       n.hijack = false;
       n.stuck = 0;
       n.teleport = true;
+      n.stale = false;
+      n.deadEnd = false;
       place(n, true);
       return;
     }
@@ -154,7 +183,7 @@ export function Traffic({ world }: { world: World }) {
     const playerCar = s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
 
     for (const [i, n] of npcs.entries()) {
-      if (n.hijack || !n.edge || n.p.distanceTo(focus) > DESPAWN) {
+      if (n.hijack || !n.edge || n.p.distanceTo(focus) > DESPAWN || (n.deadEnd && unseen(n.p.x, n.p.z, focus))) {
         respawn(n, focus);
       }
       if (!n.edge) {
@@ -198,23 +227,33 @@ export function Traffic({ world }: { world: World }) {
 
       const cruise = Math.min(n.edge.speed, 14) * 0.85;
       const safe = Math.max(0, (clear - 6.5) * 1.2);
-      const want = Math.min(cruise, safe);
+      const want = n.deadEnd ? 0 : Math.min(cruise, safe);
       const accel = want > n.speed ? 3 : 9;
       n.speed += Math.sign(want - n.speed) * Math.min(Math.abs(want - n.speed), accel * dt);
       n.stuck = n.speed < 0.2 ? n.stuck + dt : 0;
       // Gridlocked for a long time (e.g. two cars facing each other): give up and respawn later.
-      if (n.stuck > 25 && n.p.distanceTo(focus) > 60) {
+      if (n.stuck > 25 && unseen(n.p.x, n.p.z, focus)) {
         n.edge = null;
         continue;
       }
 
       n.along += n.speed * dt;
-      while (n.edge && n.along > n.edge.length) {
-        n.along -= n.edge.length;
-        n.edge = nextEdge(graph, n.edge) ?? null;
-        if (n.edge) n.lane = laneOffset(n.edge);
+      let edge: GraphEdge = n.edge;
+      while (n.along > edge.length) {
+        // A stale edge's node ids belong to the old graph: it can't be followed.
+        const next: GraphEdge | undefined = n.stale ? undefined : nextEdge(graph, edge);
+        if (!next) {
+          // Dead end / edge of the loaded network: stop there instead of vanishing on the spot.
+          n.along = edge.length;
+          n.speed = 0;
+          n.deadEnd = true;
+          break;
+        }
+        n.along -= edge.length;
+        edge = next;
+        n.lane = laneOffset(next);
       }
-      if (!n.edge) continue;
+      n.edge = edge;
       place(n, false);
 
       // Smooth towards the lane target (hides jumps at junctions).

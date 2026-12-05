@@ -56,7 +56,9 @@ export function AudioSync() {
       s.mode === 'car' && s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
     let speed = 0;
     let slip = 0;
-    const bike = s.mode === 'bike' && s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    const ridden = s.mode === 'bike' && s.bikeId !== null ? runtime.bikes.get(s.bikeId) : undefined;
+    // A bicycle has no engine to hear.
+    const bike = ridden?.pedal ? undefined : ridden;
     if (bike) speed = Math.abs(bike.speed);
     if (v) {
       speed = Math.abs(v.controller.currentVehicleSpeed());

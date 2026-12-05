@@ -21,6 +21,7 @@ export const PROP_KINDS = [
 export const BIKE_VARIANTS = {
   motorbike: ['motorbike', 'motorbike-2', 'motorbike-3', 'motorbike-4'],
   scooter: ['scooter', 'scooter-2'],
+  bicycle: ['bicycle'],
 } as const satisfies Record<string, readonly PropKind[]>;
 export type BikeVariant = (typeof BIKE_VARIANTS)[keyof typeof BIKE_VARIANTS][number];
 

@@ -164,7 +164,13 @@ export function ParkedCars({ world }: { world: World }) {
   }, [models]);
 
   // The parked cars near the player (re-picked every REFRESH m).
-  const [near, setNear] = useState<Spot[]>([]);
+  const [picked, setNear] = useState<Spot[]>([]);
+  // Drop a car the moment it's taken (or a drivable car/bike spawns on it), not at the next
+  // re-pick: its collider lingering for a frame or two launched the car you just got into.
+  const near = useMemo(() => {
+    const live = new Set(spots.map((s) => spotKey(s.p)));
+    return picked.filter((s) => live.has(spotKey(s.p)));
+  }, [picked, spots]);
   const last = useRef({ x: Infinity, z: Infinity, n: -1 });
   useFrame(() => {
     const f = runtime.focus;

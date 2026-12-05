@@ -47,6 +47,8 @@ export interface BikeHandle {
   readonly speed: number;
   /** Lying on its side after a crash. */
   readonly fallen: boolean;
+  /** Pedalled (no engine sound). */
+  readonly pedal: boolean;
   /** Stand it back up (getting on a fallen bike). */
   pickUp(): void;
 }

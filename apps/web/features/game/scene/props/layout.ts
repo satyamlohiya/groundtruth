@@ -159,6 +159,8 @@ export interface LayoutInput {
   junctionPts: Vec2[];
   street?: World['street'];
   streetCoverage?: World['streetCoverage'];
+  /** Bike racks and rental docks (OSM bicycle_parking / bicycle_rental points). */
+  bikeDocks?: { p: Vec2; rental: boolean }[];
 }
 
 export function layoutInput(world: World): LayoutInput {
@@ -172,6 +174,9 @@ export function layoutInput(world: World): LayoutInput {
     junctionPts: world.graph.nodes.filter((n) => n.out.length >= 3).map((n) => n.p),
     street: world.street,
     streetCoverage: world.streetCoverage,
+    bikeDocks: (world.features ?? [])
+      .filter((f) => f.cls === 'bicycle_parking' || f.cls === 'bicycle_rental')
+      .map((f) => ({ p: f.p, rental: f.cls === 'bicycle_rental' })),
   };
 }
 
@@ -381,9 +386,9 @@ export function layoutProps(world: LayoutInput, signals: { junctions: Junction[]
           out.benches.push({ p: c.p, yaw: yawOf([-c.n[0] * sd, -c.n[1] * sd]) });
           take(c.p);
         }
-      } else if (h < 0.28) {
-        // A row of 2-4 bicycles at the kerb, front wheels toward the road (as at a rack).
-        const n = 2 + Math.floor(hash01(seed * 31 + i, 7) * 3);
+      } else if (h < 0.245) {
+        // One or two bicycles at the kerb, front wheels toward the road (as at a rack).
+        const n = 1 + Math.floor(hash01(seed * 31 + i, 7) * 2);
         for (let b = 0; b < n; b++) {
           const c = at(d + b * 0.75, sd, hw + Math.min(1.05, sw - 0.5));
           if (nearJunction(c.p, 8) || !free(c.p, 0.6)) break;
@@ -442,6 +447,23 @@ export function layoutProps(world: LayoutInput, signals: { junctions: Junction[]
     out.fountains.push({ p: c, yaw: hash01(a.id, 12) * Math.PI * 2 });
     take(c);
     monuments.add(c);
+  }
+
+  // Bike racks and rental docks: a few bicycles side by side (rentals in the dock's blue).
+  for (const dock of world.bikeDocks ?? []) {
+    const seed = hash01(Math.round(dock.p[0] * 11 + dock.p[1] * 7), 3);
+    const n = dock.rental ? 3 : 1 + Math.floor(seed * 2);
+    const yaw = seed * Math.PI * 2;
+    // Side by side, perpendicular to the bikes' direction.
+    const px = -Math.sin(yaw);
+    const pz = -Math.cos(yaw);
+    for (let i = 0; i < n; i++) {
+      const o = (i - (n - 1) / 2) * 0.75;
+      const p: Vec2 = [dock.p[0] + px * o, dock.p[1] + pz * o];
+      if (!free(p, 0.6)) continue;
+      out.bicycles.push({ p, yaw });
+      take(p);
+    }
   }
 
   return out;
