@@ -8,10 +8,13 @@ import { runtime } from '../runtime';
 import { sharedUniforms } from './materials';
 import { glowMaterial, linearGlow } from './glow';
 import { groundY } from '../terrain';
+import { brandOf as currentBrandOf, loadLogo, luminance, type Brand, type Logo } from '../brands';
 
 /**
  * Shop / café / restaurant name signs on building fronts, from the map's named places.
  * Per chunk: all texts drawn into one canvas atlas, all boards merged into one mesh (one draw call).
+ * Chain stores (matched by name in `brands.ts`) get their real logo and colours on the board, the
+ * awning and a projecting blade sign; the logos stream in after the generic signs are up.
  */
 
 const BOARD_H = 0.72;
@@ -69,7 +72,11 @@ interface Sign {
   look: Look;
   /** Width of the text in the atlas cell, px. */
   px: number;
+  brand?: Brand;
 }
+
+/** Room for the logo plate on the left of a branded board, atlas px. */
+const SLOT = 52;
 
 function wallsOf(buildings: Building[]): { grid: Map<string, Wall[]>; cell: number } {
   const cell = 25;
@@ -96,7 +103,9 @@ function wallsOf(buildings: Building[]): { grid: Map<string, Wall[]>; cell: numb
   return { grid, cell };
 }
 
-function placeSigns(chunk: Chunk, measure: (text: string, font: string) => number): Sign[] {
+type BrandOf = (poi: Poi) => Brand | undefined;
+
+function placeSigns(chunk: Chunk, measure: (text: string, font: string) => number, brandOf: BrandOf): Sign[] {
   const pois = [...(chunk.pois ?? [])].sort((a, b) => a.rank - b.rank);
   if (pois.length === 0) return [];
   const { grid, cell } = wallsOf(chunk.buildings);
@@ -123,14 +132,15 @@ function placeSigns(chunk: Chunk, measure: (text: string, font: string) => numbe
     }
     if (!best) continue;
     const look = lookFor(poi);
-    const px = Math.min(CELL_W - 24, measure(poi.name, look.font) + 28);
+    const brand = brandOf(poi);
+    const px = Math.min(CELL_W - 24, measure(poi.name, look.font) + 28 + (brand ? SLOT : 0));
     const w = Math.min(best.w.len - 0.5, (px / CELL_H) * BOARD_H);
     if (w < 1.2) continue;
     if (placed.some((s) => Math.hypot(s.c[0] - best!.q[0], s.c[1] - best!.q[1]) < (s.w + w) / 2 + 0.6)) continue;
     // Tangent so the text reads left-to-right from the street: right of the outward normal.
     const n = best.w.n;
     const t: Vec2 = [n[1], -n[0]];
-    placed.push({ poi, c: [best.q[0] + n[0] * 0.14, best.q[1] + n[1] * 0.14], t, n, w, look, px });
+    placed.push({ poi, c: [best.q[0] + n[0] * 0.14, best.q[1] + n[1] * 0.14], t, n, w, look, px, brand });
   }
   return placed;
 }
@@ -144,9 +154,9 @@ function measure(text: string, font: string) {
 }
 
 /** Where every sign in a chunk goes, grouped by 250 m cell (cheap: no textures yet). */
-export function signsByCell(chunk: Chunk): Map<string, Sign[]> {
+export function signsByCell(chunk: Chunk, brandOf: BrandOf = currentBrandOf): Map<string, Sign[]> {
   const out = new Map<string, Sign[]>();
-  for (const sgn of placeSigns(chunk, measure)) {
+  for (const sgn of placeSigns(chunk, measure, brandOf)) {
     const k = `${Math.floor(sgn.c[0] / SIGN_CELL)},${Math.floor(sgn.c[1] / SIGN_CELL)}`;
     let list = out.get(k);
     if (!list) out.set(k, (list = []));
@@ -155,7 +165,54 @@ export function signsByCell(chunk: Chunk): Map<string, Sign[]> {
   return out;
 }
 
-function buildSigns(signs: Sign[]) {
+const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+};
+
+/** Draw an image to fit (contain) a box. */
+function drawFit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  const s = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+  const dw = img.naturalWidth * s;
+  const dh = img.naturalHeight * s;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+/** Backing for a logo: white, or for light logos the brand colour when it's dark enough, else near-black. */
+const plateOf = (l: Logo) => (!l.light ? '#fbfaf7' : l.colour && luminance(l.colour) < 0.25 ? l.colour : '#151515');
+/** Wide wordmarks fill the whole board instead of sitting on a plate beside the name. */
+const isWordmark = (l: Logo) => l.aspect > 2.2;
+
+/** A chain store's fascia: brand colour + logo plate + name, or the wordmark across the board. */
+function drawBranded(ctx: CanvasRenderingContext2D, s: Sign, logo: Logo, x0: number, y0: number) {
+  ctx.save();
+  if (isWordmark(logo)) {
+    ctx.fillStyle = logo.colour && !logo.light ? logo.colour : '#151515';
+    ctx.fillRect(x0, y0, s.px, CELL_H);
+    ctx.fillStyle = plateOf(logo);
+    ctx.fillRect(x0 + 4, y0 + 4, s.px - 8, CELL_H - 8);
+    drawFit(ctx, logo.img, x0 + 12, y0 + 7, s.px - 24, CELL_H - 14);
+    ctx.restore();
+    return;
+  }
+  const bg = logo.colour ?? (logo.light ? '#1d1d1d' : '#f3f1ec');
+  ctx.fillStyle = bg;
+  ctx.fillRect(x0, y0, s.px, CELL_H);
+  const p = CELL_H - 8;
+  ctx.fillStyle = plateOf(logo);
+  roundRect(ctx, x0 + 5, y0 + 4, p, p, 6);
+  drawFit(ctx, logo.img, x0 + 8, y0 + 7, p - 6, p - 6);
+  ctx.fillStyle = luminance(bg) > 0.45 ? '#161616' : '#ffffff';
+  ctx.font = `700 ${FONT_PX}px ${SANS}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  const tx = x0 + SLOT;
+  ctx.fillText(s.poi.name, tx + (s.px - SLOT) / 2, y0 + CELL_H / 2 + 2, s.px - SLOT - 12);
+  ctx.restore();
+}
+
+function buildSigns(signs: Sign[], logos: Map<string, Logo>) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   const fontPx = FONT_PX;
@@ -166,6 +223,8 @@ function buildSigns(signs: Sign[]) {
   signs.forEach((s, i) => {
     const x0 = (i % COLS) * CELL_W;
     const y0 = Math.floor(i / COLS) * CELL_H;
+    const logo = s.brand && logos.get(s.brand.logo);
+    if (logo) return drawBranded(ctx, s, logo, x0, y0);
     ctx.fillStyle = s.look.bg;
     ctx.fillRect(x0, y0, s.px, CELL_H);
     // Thin inner border, like a painted fascia.
@@ -235,8 +294,8 @@ const AWNING_COLOURS: Record<string, [string, string][]> = {
 };
 const FOODISH = /restaurant|cafe|bakery|ice_cream|bar|pub|beer|fast_food|deli|butcher|grocery|convenience/;
 
-function buildShopfronts(signs: Sign[]) {
-  const list = signs.filter((sg) => !/bank|pharmacy|chemist|lodging/.test(sg.poi.cls) && hash01(Math.round(sg.c[0] * 7 + sg.c[1] * 3), 23) < 0.85);
+function buildShopfronts(signs: Sign[], logos: Map<string, Logo>) {
+  const list = signs.filter((sg) => !/bank|pharmacy|chemist|lodging/.test(sg.poi.cls) && (sg.brand || hash01(Math.round(sg.c[0] * 7 + sg.c[1] * 3), 23) < 0.85));
   if (!list.length) return null;
   const rows = list.length;
   const canvas = document.createElement('canvas');
@@ -252,7 +311,9 @@ function buildShopfronts(signs: Sign[]) {
   list.forEach((sg, i) => {
     const h = hash01(Math.round(sg.c[0] * 11 + sg.c[1] * 5), 29);
     const set = AWNING_COLOURS[FOODISH.test(sg.poi.cls) ? 'food' : 'shop']!;
-    const [c1, c2] = set[Math.floor(h * set.length)]!;
+    const brandColour = sg.brand && logos.get(sg.brand.logo)?.colour;
+    // Chain stores: a plain awning in the brand colour.
+    const [c1, c2] = brandColour ? [brandColour, brandColour] : set[Math.floor(h * set.length)]!;
     ctx.fillStyle = c1;
     ctx.fillRect(0, i, 1, 1);
     ctx.fillStyle = c2;
@@ -316,15 +377,127 @@ function buildShopfronts(signs: Sign[]) {
   return { awning, glass, spill, awningMat, glassMat, spillMat, tex };
 }
 
+/**
+ * Projecting blade signs for chain stores: a square double-sided panel with the logo, sticking out
+ * from the wall above the board so it reads from along the street. One atlas + mesh per cell.
+ */
+const BLADE_PX = 128;
+const BLADE_COLS = 8;
+const BLADE = 0.86;
+
+function buildBlades(signs: Sign[], logos: Map<string, Logo>) {
+  const list = signs.filter((s) => {
+    const l = s.brand && logos.get(s.brand.logo);
+    return l && l.aspect < 3.2;
+  });
+  if (!list.length) return null;
+  const rows = Math.ceil(list.length / BLADE_COLS);
+  const canvas = document.createElement('canvas');
+  canvas.width = BLADE_PX * BLADE_COLS;
+  canvas.height = BLADE_PX * rows;
+  const ctx = canvas.getContext('2d')!;
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const uv: number[] = [];
+  list.forEach((s, i) => {
+    const logo = logos.get(s.brand!.logo)!;
+    const x0 = (i % BLADE_COLS) * BLADE_PX;
+    const y0 = Math.floor(i / BLADE_COLS) * BLADE_PX;
+    ctx.fillStyle = logo.colour ?? '#2a2a2a';
+    roundRect(ctx, x0 + 2, y0 + 2, BLADE_PX - 4, BLADE_PX - 4, 16);
+    ctx.fillStyle = plateOf(logo);
+    roundRect(ctx, x0 + 9, y0 + 9, BLADE_PX - 18, BLADE_PX - 18, 11);
+    drawFit(ctx, logo.img, x0 + 16, y0 + 16, BLADE_PX - 32, BLADE_PX - 32);
+    const u0 = x0 / canvas.width;
+    const u1 = (x0 + BLADE_PX) / canvas.width;
+    const v1 = 1 - y0 / canvas.height;
+    const v0 = 1 - (y0 + BLADE_PX) / canvas.height;
+    const gy = groundY(s.c[0], s.c[1]);
+    const along = s.w / 2 + 0.3;
+    const y = SIGN_Y + BOARD_H / 2 + 0.2;
+    const o0 = 0.22;
+    const o1 = o0 + BLADE;
+    // Each face reads left-to-right for someone looking at it: on the +t face u runs toward the wall.
+    for (const side of [1, -1]) {
+      const P = (out: number, h: number) => [s.c[0] + s.t[0] * (along + side * 0.025) + s.n[0] * out, gy + h, s.c[1] + s.t[1] * (along + side * 0.025) + s.n[1] * out];
+      const [ua, ub] = side === 1 ? [u1, u0] : [u0, u1]; // u at o0, o1
+      const a = P(o0, y);
+      const b = P(o1, y);
+      const c = P(o1, y + BLADE);
+      const d = P(o0, y + BLADE);
+      if (side === 1) pos.push(...a, ...c, ...b, ...a, ...d, ...c);
+      else pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      const uvA = [ua, v0];
+      const uvB = [ub, v0];
+      const uvC = [ub, v1];
+      const uvD = [ua, v1];
+      if (side === 1) uv.push(...uvA, ...uvC, ...uvB, ...uvA, ...uvD, ...uvC);
+      else uv.push(...uvA, ...uvB, ...uvC, ...uvA, ...uvC, ...uvD);
+      for (let k = 0; k < 6; k++) nrm.push(s.t[0] * side, 0, s.t[1] * side);
+    }
+    // Bracket: a thin dark bar from the wall along the top of the panel.
+    const B = (out: number, h: number, sd: number) => [s.c[0] + s.t[0] * (along + sd * 0.03) + s.n[0] * out, gy + h, s.c[1] + s.t[1] * (along + sd * 0.03) + s.n[1] * out];
+    const top = y + BLADE + 0.04;
+    for (const side of [1, -1]) {
+      const a = B(0, top, side);
+      const b = B(o1 + 0.05, top, side);
+      const c = B(o1 + 0.05, top + 0.05, side);
+      const d = B(0, top + 0.05, side);
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let k = 0; k < 6; k++) uv.push(0, 0);
+      for (let k = 0; k < 6; k++) nrm.push(s.t[0] * side, 0, s.t[1] * side);
+    }
+  });
+  // Top-left texel is the first blade's border: make the bracket a dark pixel instead.
+  ctx.fillStyle = '#222222';
+  ctx.fillRect(0, canvas.height - 1, 1, 1);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geo.computeBoundingSphere();
+  const mat = new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.12, roughness: 0.5, side: DoubleSide });
+  return { geo, mat, tex };
+}
+
+/** Logos of the chain stores among these signs, as they arrive (empty map until then). */
+function useLogos(signs: Sign[]) {
+  const [logos, setLogos] = useState<Map<string, Logo>>(() => new Map());
+  useEffect(() => {
+    const paths = [...new Set(signs.flatMap((s) => (s.brand ? [s.brand.logo] : [])))];
+    if (!paths.length) return;
+    let live = true;
+    // One redraw when they're all in (each redraw rebuilds the cell's atlases).
+    void Promise.all(paths.map((p) => loadLogo(p).then((l) => [p, l] as const))).then((got) => {
+      if (!live) return;
+      const m = new Map<string, Logo>();
+      for (const [p, l] of got) if (l) m.set(p, l);
+      if (m.size) setLogos(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, [signs]);
+  return logos;
+}
+
 /** Name signs for one 250 m cell (atlas + merged boards). */
 export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
-  const built = useMemo(() => buildSigns(signs), [signs]);
-  const fronts = useMemo(() => buildShopfronts(signs), [signs]);
+  const logos = useLogos(signs);
+  const built = useMemo(() => buildSigns(signs, logos), [signs, logos]);
+  const fronts = useMemo(() => buildShopfronts(signs, logos), [signs, logos]);
+  const blades = useMemo(() => buildBlades(signs, logos), [signs, logos]);
   useEffect(
     () => () => {
       built?.geo.dispose();
       built?.mat.dispose();
       built?.tex.dispose();
+      blades?.geo.dispose();
+      blades?.mat.dispose();
+      blades?.tex.dispose();
       if (fronts) {
         fronts.awning.dispose();
         fronts.glass.dispose();
@@ -335,11 +508,12 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
         fronts.tex.dispose();
       }
     },
-    [built, fronts],
+    [built, fronts, blades],
   );
   // Lit at night (signs glow, shop windows light up), a touch of self-light by day so signs stay readable in shade.
   useFrame(() => {
     if (built) built.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
+    if (blades) blades.mat.emissiveIntensity = 0.12 + sharedUniforms.uNight.value * 0.9;
     if (fronts) {
       fronts.glassMat.emissiveIntensity = sharedUniforms.uNight.value * 0.75;
       fronts.spillMat.opacity = sharedUniforms.uNight.value * (0.5 + 0.35 * sharedUniforms.uWet.value);
@@ -349,6 +523,7 @@ export const CellSigns = memo(function CellSigns({ signs }: { signs: Sign[] }) {
   return (
     <>
       <mesh geometry={built.geo} material={built.mat} receiveShadow />
+      {blades && <mesh name="shop-blades" geometry={blades.geo} material={blades.mat} castShadow receiveShadow />}
       {fronts && (
         <>
           <mesh geometry={fronts.awning} material={fronts.awningMat} castShadow receiveShadow />

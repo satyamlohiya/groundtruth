@@ -1084,6 +1084,13 @@ function Credits() {
             </p>
           </section>
           <section>
+            <h3 className="mb-1 font-semibold">Shop brands</h3>
+            <p className="text-muted-foreground">
+              Chain stores matched with the Name Suggestion Index (nsi.guide) · logos from Wikidata / Wikimedia Commons · all
+              logos and brand names are trademarks of their owners, shown only to identify real shops; no endorsement
+            </p>
+          </section>
+          <section>
             <h3 className="mb-1 font-semibold">Cars (Sketchfab)</h3>
             <ul className="flex flex-col gap-1">
               {CAR_CREDITS.map((c) => (

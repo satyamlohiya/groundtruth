@@ -36,6 +36,7 @@ import { runtime } from './runtime';
 import { City } from './scene/city';
 import { Environment } from './scene/environment';
 import { loadFacades } from './scene/facades';
+import { prepareBrands } from './brands';
 import { PostEffects } from './scene/post';
 import { setupWorld } from './setup';
 import { loadManifest, zonesFor } from './scene/landmarks';
@@ -104,8 +105,9 @@ export function Game({ search }: { search: string }) {
       if (ctrl.signal.aborted) return;
       const { player, facing, vehicles, heliPad, bike } = setupWorld(w, zones);
       set({ progress: { stage: 'Loading cars, people and textures', loaded: 0, map: 1 } });
-      // Photo facade kits for this country, if there are any (falls back to procedural facades).
-      await Promise.all([assetsP, loadFacades(w.place.countryCode)]);
+      // Photo facade kits for this country, if there are any (falls back to procedural facades),
+      // and the chain-store brand index for shop signs (small, cached; generic signs if it fails).
+      await Promise.all([assetsP, loadFacades(w.place.countryCode), prepareBrands(w.place.countryCode)]);
       if (ctrl.signal.aborted) return;
       runtime.focus.set(player[0], 0, player[1]);
       runtime.startYaw = facing;

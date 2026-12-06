@@ -14,6 +14,7 @@
     "deps:safe": "ncu --workspaces --root -u --target minor && pnpm install",
     "textures": "node tools/textures/make.ts",
     "facades": "node tools/facades/make.ts",
+    "brands": "node tools/shop-brands/build.ts",
     "landmarks": "node tools/landmarks/place.ts",
     "landmark-from-photos": "uv run --project tools/photo-landmark python -m photo_landmark",
     "test:tools": "node --test tools/landmarks/",
