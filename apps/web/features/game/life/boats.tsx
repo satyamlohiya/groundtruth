@@ -267,9 +267,12 @@ export function Boats({ world }: { world: World }) {
   if (!boats.length) return null;
   return (
     <>
-      {[...byKind].map(([kind, list]) => (
-        <BoatGroup key={kind} kind={kind} boats={list} />
-      ))}
+      {/* Boats sit on the water: their reflection is most of what makes them look afloat. */}
+      <group userData={{ reflect: true }}>
+        {[...byKind].map(([kind, list]) => (
+          <BoatGroup key={kind} kind={kind} boats={list} />
+        ))}
+      </group>
       <Wakes boats={boats} />
     </>
   );

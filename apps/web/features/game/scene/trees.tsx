@@ -240,20 +240,23 @@ export function Trees({ world }: { world: World }) {
   if (trees.length === 0) return null;
   return (
     <>
-      {(['broad', 'pine', 'palm'] as const).map((s) =>
-        groups[s].length > 0 ? (
-          <SpeciesMesh
-            key={s}
-            list={groups[s]}
-            trunk={models![s].trunk}
-            crown={models![s].crown}
-            bark={mats.bark}
-            leaves={mats[s]}
-            species={s}
-            variants={treeModels?.[s] ?? null}
-          />
-        ) : null,
-      )}
+      {/* Trees along a river or a lake read in the water: keep them in the reflection pass. */}
+      <group userData={{ reflect: true }}>
+        {(['broad', 'pine', 'palm'] as const).map((s) =>
+          groups[s].length > 0 ? (
+            <SpeciesMesh
+              key={s}
+              list={groups[s]}
+              trunk={models![s].trunk}
+              crown={models![s].crown}
+              bark={mats.bark}
+              leaves={mats[s]}
+              species={s}
+              variants={treeModels?.[s] ?? null}
+            />
+          ) : null,
+        )}
+      </group>
       {/* Trunks are solid: one merged collider for the whole group (not one object per tree). */}
       {trunkColliders && (
         <RigidBody type="fixed" colliders={false}>

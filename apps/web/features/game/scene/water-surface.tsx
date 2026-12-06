@@ -23,6 +23,7 @@ import {
   type BufferGeometry,
   type IUniform,
   type Mesh,
+  type Object3D,
   type Texture,
 } from 'three';
 import { BASE } from '@/lib/site';
@@ -183,6 +184,38 @@ function samplesOf(g: BufferGeometry): Float32Array {
   return s;
 }
 
+/**
+ * The reflection only draws what reads in a rippled mirror: buildings, terrain, roads, bridges,
+ * sky (anything over REFLECT_RADIUS m across), the lights, and whatever sits under a group with
+ * `userData.reflect` (trees, boats). People, cars, props and other clutter were ~80% of its draw
+ * calls for almost nothing visible. Objects are sorted into this layer by a scan of the scene
+ * every SCAN_EVERY s (new objects show up in the reflection then).
+ */
+const REFLECT_LAYER = 5;
+const REFLECT_RADIUS = 8;
+const SCAN_EVERY = 1;
+/** Beyond this the water is too small on screen to bother: no reflection pass at all. */
+const REFLECT_DISTANCE = 200;
+
+const scanSphere = new Sphere();
+function markReflective(o: Object3D, opted = false) {
+  const m = o as Mesh & { isLight?: boolean; isSkinnedMesh?: boolean; isInstancedMesh?: boolean };
+  const keep = opted || o.userData.reflect === true;
+  {
+    let on = false;
+    if (m.isLight || (keep && m.isMesh)) on = true;
+    else if (m.isMesh && !m.isSkinnedMesh && !m.isInstancedMesh && m.geometry) {
+      const g = m.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      scanSphere.copy(g.boundingSphere!).applyMatrix4(m.matrixWorld);
+      on = scanSphere.radius > REFLECT_RADIUS;
+    }
+    if (on) o.layers.enable(REFLECT_LAYER);
+    else o.layers.disable(REFLECT_LAYER);
+  }
+  for (const c of o.children) markReflective(c, keep);
+}
+
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const UP = new Vector3(0, 1, 0);
 
@@ -211,6 +244,7 @@ export function WaterReflection() {
       target: new Vector3(),
       bg: new Color(),
       level: NaN,
+      scanIn: 0,
     }),
     [],
   );
@@ -251,7 +285,7 @@ export function WaterReflection() {
         }
       }
     }
-    if (!Number.isFinite(level) || tmp.camPos.y < level + 0.05) {
+    if (!Number.isFinite(level) || tmp.camPos.y < level + 0.05 || best > REFLECT_DISTANCE * REFLECT_DISTANCE) {
       u.value = Math.max(0, u.value - dt * 4);
       return;
     }
@@ -275,6 +309,12 @@ export function WaterReflection() {
     mirror.lookAt(target);
     mirror.near = cam.near;
     mirror.far = cam.far;
+    mirror.layers.set(REFLECT_LAYER);
+    tmp.scanIn -= dt;
+    if (tmp.scanIn <= 0) {
+      tmp.scanIn = SCAN_EVERY;
+      markReflective(scene);
+    }
     mirror.updateMatrixWorld();
     mirror.projectionMatrix.copy(cam.projectionMatrix);
     mirror.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
