@@ -26,6 +26,7 @@ OSM_SOURCE=overpass pnpm --filter @groundtruth/osm fetch ...           # same vi
 
 - **Default source: OpenFreeMap vector tiles** (`loadWorldFromTiles`, OpenMapTiles schema, z14, CDN, no key). A 1 km area loads in ~1–4 s. Tiles are cached in the browser Cache API (`osm-data-v1`). Cold tiles can take 10 s+ at the CDN: each tile request has a timeout and retries.
 - Tile geometry is simplified and cut at tile edges, so `stitchRoads()` rebuilds junctions (crossings, T-ends, tile seams) before `buildGraph()`. Bridges never connect to roads below. Traffic uses `mainNetwork()` (largest connected part).
+- Tile building outlines are squared up in `parseTile` by `regularizeBuildings()` (`packages/osm/src/regularize.ts`): walls within 8° of a footprint's main direction snap to it; corners shared by neighbours move once (party walls stay closed); tile-edge corners stay pinned.
 - **Optional source: Overpass** (`?source=osm`, `loadWorldFromOverpass`): exact tags (lanes, real trees) but public servers are slow (40 s+) and often 502/504. overpass-api.de rejects requests without a User-Agent (browsers send one; the CLI sets one).
 - Country / driving side and place names come from one Nominatim reverse lookup (`reverseGeocode`). Left-hand traffic list in `tags.ts`.
 - Coordinates: local metres around the centre, three.js convention: `x` east, `z` **south**, `y` up. Yaw 0 = facing +x, positive = turning left (north). Right of travel = `(-dz, dx)`.

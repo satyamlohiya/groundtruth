@@ -2,10 +2,23 @@ import { pointInRing } from './geom.ts';
 import type { Building, Road, Vec2 } from './types.ts';
 
 const CELL = 40;
+/** Integer key of a grid cell (|cell| < 2^21, i.e. any map within ±80 000 km at 40 m cells). */
+const cellKey = (x: number, z: number) => (x + 2097152) * 4194304 + (z + 2097152);
+
+interface Indexed {
+  b: Building;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
 /** Grid index of building footprints for fast "is this point inside a building?" checks. */
 export class BuildingIndex {
-  private grid = new Map<string, Building[]>();
+  // Numeric keys and a bounding box per footprint: this runs hundreds of thousands of times per
+  // tile (road fitting, tree placement), where string keys and testing every polygon in a dense
+  // 40 m cell were most of the cost.
+  private grid = new Map<number, Indexed[]>();
 
   constructor(buildings: Building[]) {
     for (const b of buildings) {
@@ -20,20 +33,28 @@ export class BuildingIndex {
         minZ = Math.min(minZ, z);
         maxZ = Math.max(maxZ, z);
       }
+      const item: Indexed = { b, minX, maxX, minZ, maxZ };
       for (let x = Math.floor(minX / CELL); x <= Math.floor(maxX / CELL); x++) {
         for (let z = Math.floor(minZ / CELL); z <= Math.floor(maxZ / CELL); z++) {
-          const k = `${x},${z}`;
+          const k = cellKey(x, z);
           let list = this.grid.get(k);
           if (!list) this.grid.set(k, (list = []));
-          list.push(b);
+          list.push(item);
         }
       }
     }
   }
 
   contains(p: Vec2): boolean {
-    const list = this.grid.get(`${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`);
-    return !!list?.some((b) => pointInRing(p, b.outer) && !b.holes.some((h) => pointInRing(p, h)));
+    const list = this.grid.get(cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL)));
+    if (!list) return false;
+    const x = p[0];
+    const z = p[1];
+    for (const it of list) {
+      if (x < it.minX || x > it.maxX || z < it.minZ || z > it.maxZ) continue;
+      if (pointInRing(p, it.b.outer) && !it.b.holes.some((h) => pointInRing(p, h))) return true;
+    }
+    return false;
   }
 
   /** True if an oriented box (centre, yaw, half length along heading, half width) overlaps any building. */

@@ -1,4 +1,5 @@
 import { classifyRings, VectorTile } from '@mapbox/vector-tile';
+import { regularizeBuildings } from './regularize.ts';
 import { PbfReader } from 'pbf';
 import { area, cleanRing, hash01, pointInRing, polylineLength, withOrientation } from './geom.ts';
 import { Projection } from './projection.ts';
@@ -581,6 +582,9 @@ export function parseTile(tile: TileId, buf: ArrayBuffer, proj: Projection): Chu
   }
   areas.sort((a, b) => AREA_ORDER.indexOf(a.kind) - AREA_ORDER.indexOf(b.kind));
   chunk.buildings = dedupeBuildings(buildings);
+  // Tile outlines are simplified: square up walls a few degrees off (shared walls stay closed, the
+  // tile-edge cut stays put).
+  regularizeBuildings(chunk.buildings, { pin: rect });
   // Carriageways and pavements sized to the real street (before street trees are placed along them).
   fitRoadsToStreets(roads, chunk.buildings);
 
