@@ -337,6 +337,8 @@ function SpeciesMesh({
     for (const mesh of [tc, cc]) {
       if (!mesh) continue;
       mesh.count = far;
+      // An empty instanced mesh still costs a draw call (and a shadow one): hide it.
+      mesh.visible = far > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
@@ -350,6 +352,7 @@ function SpeciesMesh({
           if (part.leaf) mesh.setColorAt(n, inst[k]!.tint);
         });
         mesh.count = near[v]!.length;
+        mesh.visible = mesh.count > 0;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();

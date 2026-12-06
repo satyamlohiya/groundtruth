@@ -224,6 +224,7 @@ function PartInstances({ part, spots }: { part: Part; spots: Spot[] }) {
       mesh.setMatrixAt(i, m4);
     });
     mesh.count = mine.length;
+    mesh.visible = mesh.count > 0;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [mine, part]);

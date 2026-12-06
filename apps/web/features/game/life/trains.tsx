@@ -201,6 +201,7 @@ export function Trains({ world }: { world: World }) {
     for (const mesh of Object.values(meshes.current)) {
       if (!mesh) continue;
       mesh.count = trains.current.length * CARS;
+      mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }

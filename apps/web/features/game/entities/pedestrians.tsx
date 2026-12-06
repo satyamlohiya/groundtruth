@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Quaternion, Vector3 } from 'three';
+import { Frustum, Matrix4, Quaternion, Sphere, Vector3 } from 'three';
 import { polylineLength, sampleAt, roadSidewalk, type Road, type World } from '@groundtruth/osm';
 import { runtime } from '../runtime';
 import { groundY } from '../terrain';
@@ -51,6 +51,8 @@ interface Ped {
   /** Shoved by a blow: remaining push (m/s along x/z), decays quickly. */
   push: Vector3;
   animAcc: number;
+  /** Casting a shadow (only near the player). */
+  shadow?: boolean;
   look: { shirt: string; pants: string; skin: string };
 }
 
@@ -67,6 +69,17 @@ const FLEE_SPEED = 4.4;
 const HP = 3;
 const q = new Quaternion();
 const local = new Vector3();
+/**
+ * Skinned bodies can't be frustum-culled by three.js (their bounds don't follow the animation), so
+ * every pedestrian was drawn, and cast a shadow, even behind the camera. Each one is culled here by
+ * a sphere round the body (generous, so a shadow falling into view still shows), and only those
+ * within SHADOW_DIST cast shadows (a far figure's shadow is a few pixels).
+ */
+const CULL_RADIUS = 3;
+const SHADOW_DIST = 45;
+const frustum = new Frustum();
+const viewProj = new Matrix4();
+const bodySphere = new Sphere();
 
 export function Pedestrians({ world }: { world: World }) {
   const walkways = useMemo<Walkway[]>(
@@ -217,25 +230,36 @@ export function Pedestrians({ world }: { world: World }) {
     };
   }, [peds]);
 
-  useFrame((_, rawDt) => {
+  useFrame(({ camera }, rawDt) => {
     const s = useGame.getState();
     if (s.status !== 'ready') return;
     const dt = Math.min(rawDt, 0.05);
     const focus = runtime.focus;
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const car = s.vehicleId !== null ? runtime.vehicles.get(s.vehicleId) : undefined;
 
     for (const p of peds) {
       if (!p.way || (!p.knocked && p.pos.distanceTo(focus) > 150)) respawn(p, focus);
       const root = p.parts.root;
-      // Nobody spawned yet (no walkway in range): keep them out of sight.
-      if (root) root.visible = !!p.way;
+      // Nobody spawned yet (no walkway in range) or out of view: not drawn.
+      bodySphere.center.set(p.pos.x, p.pos.y + 1, p.pos.z);
+      bodySphere.radius = CULL_RADIUS;
+      const seen = !!p.way && frustum.intersectsSphere(bodySphere);
+      if (root) root.visible = seen;
       if (!p.way || !root) continue;
       if (s.paused) continue;
       const dist = p.pos.distanceTo(focus);
-      // Animation detail by distance: every frame up close, every 3rd far away.
+      const shadow = dist < SHADOW_DIST;
+      if (p.shadow !== shadow) {
+        p.shadow = shadow;
+        root.traverse((o) => (o.castShadow = shadow));
+      }
+      // Animation detail by distance: every frame up close, every 3rd far away, not at all unseen
+      // (the time saved up is played on the next update, capped).
       p.animAcc += dt;
-      const animate = dist < 45 || p.animAcc > 0.1;
-      const animDt = p.animAcc;
+      const animate = seen && (dist < 45 || p.animAcc > 0.1);
+      const animDt = Math.min(p.animAcc, 0.25);
       if (animate) p.animAcc = 0;
 
       if (p.knocked) {

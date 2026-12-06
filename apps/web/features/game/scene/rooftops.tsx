@@ -134,6 +134,7 @@ function useInstances(ref: React.RefObject<InstancedMesh | null>, items: Item[])
       mesh.setMatrixAt(i, m);
     });
     mesh.count = items.length;
+    mesh.visible = mesh.count > 0;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [ref, items]);

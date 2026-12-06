@@ -294,6 +294,8 @@ function PartInstances({ part, items, from, to }: { part: Part; items: Placement
       if (d2 >= lo2 && d2 < hi2 && !isTaken(items[i]!)) mesh.setMatrixAt(k++, isKnocked(items[i]!) ? propMatrix(items[i]!, part, m4) : matrices[i]!);
     }
     mesh.count = k;
+    // An empty instanced mesh still costs a draw call (and a shadow one): hide it.
+    mesh.visible = k > 0;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   };
